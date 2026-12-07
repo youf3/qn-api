@@ -1,6 +1,6 @@
 import logging
 import uuid
-from fastapi import Query, APIRouter, HTTPException
+from fastapi import Body, Query, APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from typing import List, Optional, Union
 from enum import Enum
@@ -50,6 +50,15 @@ class Status(BaseModel):
     value: str
 
 
+class LongLivedScheduleParams(BaseModel):
+    duration_sec: float
+    interval_sec: float
+    max_iterations: Optional[int] = None
+    on_out_of_spec: Optional[str] = "pause"
+    execution_mode: Optional[str] = None
+    tick_ttl_sec: Optional[int] = None
+
+
 class Experiment(BaseModel):
     id: str
     type: str
@@ -63,6 +72,7 @@ class Experiment(BaseModel):
     is_local: bool = False
     parameters: Union[dict, None] = None
     error: Union[str, None] = None
+    long_lived_state: Optional[dict] = None
 
 
 # ── Centralised error handling ───────────────────────────────────────────
@@ -265,11 +275,13 @@ async def get_tasks(agent_id: str = None):
 
 @router.post("/bsm")
 async def bsm(src: List[str] = Query(None), rate: float = 10,
-              duration: float = 120, owner: str = None):
+              duration: float = 120, owner: str = None,
+              schedule: Optional[LongLivedScheduleParams] = Body(None)):
+    sched_dict = schedule.model_dump(exclude_none=True) if schedule is not None else None
     return await _rpc_request(
         client.bsmExperiment(
             nodes=src, rate=rate,
-            duration=duration, owner=owner
+            duration=duration, owner=owner, schedule=sched_dict
         ),
         operation="BSM experiment",
         context=f"src={src}"
@@ -278,11 +290,13 @@ async def bsm(src: List[str] = Query(None), rate: float = 10,
 
 @router.post("/spg")
 async def spg(src: List[str] = Query(None), rate: float = 10,
-              duration: float = 120, owner: str = None):
+              duration: float = 120, owner: str = None,
+              schedule: Optional[LongLivedScheduleParams] = Body(None)):
+    sched_dict = schedule.model_dump(exclude_none=True) if schedule is not None else None
     return await _rpc_request(
         client.singlePhotonGeneration(
             nodes=src, rate=rate,
-            duration=duration, owner=owner
+            duration=duration, owner=owner, schedule=sched_dict
         ),
         operation="Single photon generation",
         context=f"src={src}"
@@ -292,15 +306,58 @@ async def spg(src: List[str] = Query(None), rate: float = 10,
 @router.post("/egp")
 async def egp(src: str, dst: str, pairs: int,
               bellState: str, fidelity: float,
-              owner: str = None):
+              owner: str = None,
+              schedule: Optional[LongLivedScheduleParams] = Body(None)):
+    sched_dict = schedule.model_dump(exclude_none=True) if schedule is not None else None
     return await _rpc_request(
         client.entanglementGeneration(
             src=src, dst=dst, pairs=pairs,
             bellState=bellState, fidelity=fidelity,
-            owner=owner
+            owner=owner, schedule=sched_dict
         ),
         operation="Entanglement generation",
         context=f"src={src} dst={dst}"
+    )
+
+
+@router.post("/experiments/{expid}/pause", summary="Pause a long-lived experiment", tags=["Experiments"])
+async def pause_experiment(expid: str):
+    return await _rpc_request(
+        client.pauseExperiment(expid),
+        operation="Pause experiment",
+        context=f"expid={expid}",
+    )
+
+
+@router.post("/experiments/{expid}/resume", summary="Resume a paused long-lived experiment", tags=["Experiments"])
+async def resume_experiment(expid: str):
+    return await _rpc_request(
+        client.resumeExperiment(expid),
+        operation="Resume experiment",
+        context=f"expid={expid}",
+    )
+
+
+@router.post("/experiments/{expid}/cancel", summary="Cancel a long-lived experiment", tags=["Experiments"])
+async def cancel_experiment(expid: str):
+    return await _rpc_request(
+        client.cancelExperiment(expid),
+        operation="Cancel experiment",
+        context=f"expid={expid}",
+    )
+
+
+@router.get("/experiments/{expid}/ticks", summary="Get long-lived experiment ticks", tags=["Experiments"])
+async def get_experiment_ticks(
+    expid: str,
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    since_seq: Optional[int] = Query(None),
+):
+    return await _rpc_request(
+        client.getExperimentTicks(expid, limit=limit, offset=offset, since_seq=since_seq),
+        operation="Fetch experiment ticks",
+        context=f"expid={expid}",
     )
 
 

@@ -52,12 +52,18 @@ export class ExperimentTable {
             const statusUpper = String(statusValue).toUpperCase();
             const isRunning = statusUpper === 'RUNNING' || statusUpper === 'QUEUED' ||
                 experiment.status?.code === 7 || experiment.status?.code === 8;
-            const isFailed = !isRunning &&
+            const isPaused = statusUpper === 'PAUSED' || experiment.status?.code === 9;
+            const isCancelled = statusUpper === 'CANCELLED' || experiment.status?.code === 1;
+            const isFailed = !isRunning && !isPaused && !isCancelled &&
                 experiment.status?.code !== 0 &&
                 experiment.status?.code !== undefined;
             const statusClass = isFailed
                 ? 'text-danger fw-bold'
-                : (isRunning ? 'text-primary fw-bold' : '');
+                : (isPaused
+                    ? 'text-warning fw-bold'
+                    : (isCancelled
+                        ? 'text-secondary'
+                        : (isRunning ? 'text-primary fw-bold' : '')));
 
             // Create Table Row
             const row = document.createElement('tr');

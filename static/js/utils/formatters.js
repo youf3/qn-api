@@ -36,7 +36,10 @@ export function getApiError(data) {
     if (!data || !data.status) return null;
     const code = data.status.code;
     const val  = String(data.status.value || '').toUpperCase();
-    if (code === 0 || code === 7 || code === 8 || val === 'OK' || val === 'QUEUED' || val === 'RUNNING') {
+    if (
+        code === 0 || code === 7 || code === 8 || code === 9 ||
+        val === 'OK' || val === 'QUEUED' || val === 'RUNNING' || val === 'PAUSED'
+    ) {
         return null;
     }
     const value  = data.status.value || 'ERROR';
@@ -171,6 +174,9 @@ export function phaseToColorClass(phase) {
         "Initializing": "text-primary",
         "RUNNING": "text-primary fw-bold",
         "Running": "text-primary fw-bold",
+        "PAUSED": "text-warning fw-bold",
+        "Paused": "text-warning fw-bold",
+        "CANCELLED": "text-secondary",
         "QUEUED": "text-info",
         "Queued": "text-info",
         "Calibrating": "text-warning",

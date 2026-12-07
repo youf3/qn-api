@@ -34,6 +34,10 @@ class QuantNetClient(object):
             ('egpRequest', None, 'quantnet_mq.schema.models.egp.egpRequest'),
             ('simulate', None, 'quantnet_mq.schema.models.agentSimulation'),
             ('agentExperiment', None, 'quantnet_mq.schema.models.agentExperiment'),
+            ('experiment.pause', None, 'quantnet_mq.schema.models.experimentControl'),
+            ('experiment.resume', None, 'quantnet_mq.schema.models.experimentControl'),
+            ('experiment.cancel', None, 'quantnet_mq.schema.models.experimentControl'),
+            ('experiment.get_ticks', None, 'quantnet_mq.schema.models.experimentControl'),
             ('getTasks', None, 'quantnet_mq.schema.models.agentMonitorTask'),
         ]
         for rh in handlers:
@@ -248,7 +252,7 @@ class QuantNetClient(object):
         }
         return await self._call("simulate", payload)
 
-    async def bsmExperiment(self, nodes, rate, duration, owner=None):
+    async def bsmExperiment(self, nodes, rate, duration, owner=None, schedule=None):
         payload = {
             "nodes": nodes,
             "rate": rate,
@@ -256,9 +260,11 @@ class QuantNetClient(object):
         }
         if owner:
             payload["owner"] = owner
+        if schedule:
+            payload["schedule"] = schedule
         return await self._call("bsmRequest", payload)
 
-    async def singlePhotonGeneration(self, nodes, rate, duration, owner=None):
+    async def singlePhotonGeneration(self, nodes, rate, duration, owner=None, schedule=None):
         payload = {
             "nodes": nodes,
             "rate": rate,
@@ -266,9 +272,11 @@ class QuantNetClient(object):
         }
         if owner:
             payload["owner"] = owner
+        if schedule:
+            payload["schedule"] = schedule
         return await self._call("spgRequest", payload)
 
-    async def entanglementGeneration(self, src, dst, pairs, bellState, fidelity, owner=None):
+    async def entanglementGeneration(self, src, dst, pairs, bellState, fidelity, owner=None, schedule=None):
         payload = {
             "source": src,
             "destination": dst,
@@ -278,7 +286,24 @@ class QuantNetClient(object):
         }
         if owner:
             payload["owner"] = owner
+        if schedule:
+            payload["schedule"] = schedule
         return await self._call("egpRequest", payload)
+
+    async def pauseExperiment(self, exp_id: str):
+        return await self._call("experiment.pause", {"exp_id": str(exp_id)})
+
+    async def resumeExperiment(self, exp_id: str):
+        return await self._call("experiment.resume", {"exp_id": str(exp_id)})
+
+    async def cancelExperiment(self, exp_id: str):
+        return await self._call("experiment.cancel", {"exp_id": str(exp_id)})
+
+    async def getExperimentTicks(self, exp_id: str, limit: int = 100, offset: int = 0, since_seq: int = None):
+        payload = {"exp_id": str(exp_id), "limit": int(limit), "offset": int(offset)}
+        if since_seq is not None:
+            payload["since_seq"] = int(since_seq)
+        return await self._call("experiment.get_ticks", payload)
 
 
 if __name__ == '__main__':

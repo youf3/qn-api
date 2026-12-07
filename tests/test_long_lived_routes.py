@@ -5,18 +5,31 @@ from api import router as api_router
 from api.router import LongLivedScheduleParams
 
 
-def test_long_lived_schedule_forwarding_and_control_routes():
+def test_long_lived_plugin_routes_and_control_endpoints():
     async def _run():
         sched = LongLivedScheduleParams(duration_sec=3600, interval_sec=60, tick_ttl_sec=600)
 
-        with patch.object(api_router.client, "entanglementGeneration", new_callable=AsyncMock) as mock_egp:
-            mock_egp.return_value = {"status": {"code": 8, "value": "RUNNING"}, "rid": "exp-1"}
-            res = await api_router.egp(
-                src="LBNL-Q", dst="UCB-Q", pairs=10, bellState="psi+", fidelity=0.9, schedule=sched
+        with patch.object(api_router.client, "longLivedExperiment", new_callable=AsyncMock) as mock_ll, \
+             patch.object(api_router.client, "queryLongLivedExperiment", new_callable=AsyncMock) as mock_llq:
+            mock_ll.return_value = {"status": {"code": 8, "value": "RUNNING"}, "rid": "ll-1"}
+            res = await api_router.longlived_submit(
+                nodes=["LBNL-Q", "UCB-Q"],
+                exp_type="entanglement",
+                schedule=sched,
+                owner=None,
+                pairs=None,
+                bell_state=None,
+                fidelity=None,
+                rate=None,
             )
             assert res["status"]["value"] == "RUNNING"
-            mock_egp.assert_awaited_once()
-            assert mock_egp.call_args.kwargs["schedule"]["tick_ttl_sec"] == 600
+            mock_ll.assert_awaited_once()
+            assert mock_ll.call_args.kwargs["schedule"]["tick_ttl_sec"] == 600
+
+            mock_llq.return_value = {"status": {"code": 8, "value": "RUNNING"}, "rid": "ll-1", "total": 2}
+            qres = await api_router.longlived_query("ll-1", action="ticks", limit=50, offset=0, since_seq=None)
+            assert qres["total"] == 2
+            mock_llq.assert_awaited_once_with(rid="ll-1", action="ticks", limit=50, offset=0, since_seq=None)
 
         with patch.object(api_router.client, "pauseExperiment", new_callable=AsyncMock) as mock_pause, \
              patch.object(api_router.client, "resumeExperiment", new_callable=AsyncMock) as mock_resume, \

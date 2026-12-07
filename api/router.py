@@ -275,13 +275,11 @@ async def get_tasks(agent_id: str = None):
 
 @router.post("/bsm")
 async def bsm(src: List[str] = Query(None), rate: float = 10,
-              duration: float = 120, owner: str = None,
-              schedule: Optional[LongLivedScheduleParams] = Body(None)):
-    sched_dict = schedule.model_dump(exclude_none=True) if schedule is not None else None
+              duration: float = 120, owner: str = None):
     return await _rpc_request(
         client.bsmExperiment(
             nodes=src, rate=rate,
-            duration=duration, owner=owner, schedule=sched_dict
+            duration=duration, owner=owner
         ),
         operation="BSM experiment",
         context=f"src={src}"
@@ -290,13 +288,11 @@ async def bsm(src: List[str] = Query(None), rate: float = 10,
 
 @router.post("/spg")
 async def spg(src: List[str] = Query(None), rate: float = 10,
-              duration: float = 120, owner: str = None,
-              schedule: Optional[LongLivedScheduleParams] = Body(None)):
-    sched_dict = schedule.model_dump(exclude_none=True) if schedule is not None else None
+              duration: float = 120, owner: str = None):
     return await _rpc_request(
         client.singlePhotonGeneration(
             nodes=src, rate=rate,
-            duration=duration, owner=owner, schedule=sched_dict
+            duration=duration, owner=owner
         ),
         operation="Single photon generation",
         context=f"src={src}"
@@ -306,17 +302,59 @@ async def spg(src: List[str] = Query(None), rate: float = 10,
 @router.post("/egp")
 async def egp(src: str, dst: str, pairs: int,
               bellState: str, fidelity: float,
-              owner: str = None,
-              schedule: Optional[LongLivedScheduleParams] = Body(None)):
-    sched_dict = schedule.model_dump(exclude_none=True) if schedule is not None else None
+              owner: str = None):
     return await _rpc_request(
         client.entanglementGeneration(
             src=src, dst=dst, pairs=pairs,
             bellState=bellState, fidelity=fidelity,
-            owner=owner, schedule=sched_dict
+            owner=owner
         ),
         operation="Entanglement generation",
         context=f"src={src} dst={dst}"
+    )
+
+
+@router.post("/longlived", summary="Submit a long-lived experiment", tags=["Experiments"])
+async def longlived_submit(
+    nodes: List[str] = Query(...),
+    exp_type: str = Query("entanglement"),
+    schedule: LongLivedScheduleParams = Body(...),
+    owner: Optional[str] = Query(None),
+    pairs: Optional[int] = Query(None),
+    bell_state: Optional[str] = Query(None),
+    fidelity: Optional[float] = Query(None),
+    rate: Optional[float] = Query(None),
+):
+    return await _rpc_request(
+        client.longLivedExperiment(
+            nodes=nodes,
+            exp_type=exp_type,
+            schedule=schedule.model_dump(exclude_none=True),
+            owner=owner,
+            pairs=pairs,
+            bell_state=bell_state,
+            fidelity=fidelity,
+            rate=rate,
+        ),
+        operation="Long-lived experiment",
+        context=f"exp_type={exp_type} nodes={nodes}",
+    )
+
+
+@router.get("/longlived/{rid}", summary="Query a long-lived experiment", tags=["Experiments"])
+async def longlived_query(
+    rid: str,
+    action: str = Query("status"),
+    limit: Optional[int] = Query(None),
+    offset: Optional[int] = Query(None),
+    since_seq: Optional[int] = Query(None),
+):
+    return await _rpc_request(
+        client.queryLongLivedExperiment(
+            rid=rid, action=action, limit=limit, offset=offset, since_seq=since_seq
+        ),
+        operation="Query long-lived experiment",
+        context=f"rid={rid} action={action}",
     )
 
 

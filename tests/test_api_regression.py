@@ -180,16 +180,16 @@ class TestDashboardRenderingAndFiltering:
         assert ls_by_pair[("BSM-1", "QPU-1")] == "DOWN"
         assert ls_by_pair[("QPU-1", "QPU-2")] == "CONTROL_UP"
 
-    def test_dashboard_non_admin_filters_topology_and_link_states(self):
-        """Verify non-admin users only see nodes, edges, and link_states along their experiment paths."""
+    def test_dashboard_non_admin_preserves_shared_topology_and_filters_experiments_and_calibrations(self):
+        """Non-admin users see shared read-only topology/link_states, only own experiments, and no calibrations."""
         nodes_payload = [
             {"systemSettings": {"ID": "QPU-1"}, "state": {"value": "IN_SPEC"}},
             {"systemSettings": {"ID": "QPU-2"}, "state": {"value": "IN_SPEC"}},
             {"systemSettings": {"ID": "BSM-1"}, "state": {"value": "IN_SPEC"}},
         ]
         experiments_payload = [
-            {"owner": "alice", "parameters": {"path": ["QPU-1", "BSM-1"]}},
-            {"owner": "bob", "parameters": {"path": ["QPU-2", "BSM-1"]}},
+            {"id": "exp-alice", "owner": "alice", "parameters": {"path": ["QPU-1", "BSM-1"]}},
+            {"id": "exp-bob", "owner": "bob", "parameters": {"path": ["QPU-2", "BSM-1"]}},
         ]
         link_states_payload = [
             {"src_cid": "QPU-1", "dst_cid": "BSM-1", "channel_id": "1", "state": "QUANTUM_UP"},
@@ -198,18 +198,20 @@ class TestDashboardRenderingAndFiltering:
         with patch.object(main, "get_topo", AsyncMock(return_value=_make_topo_payload())), \
                 patch.object(main, "get_link_states", AsyncMock(return_value=link_states_payload)), \
                 patch.object(main, "get_nodes", AsyncMock(return_value=nodes_payload)), \
-                patch.object(main, "get_experiments", AsyncMock(return_value=experiments_payload)):
+                patch.object(main, "get_experiments", AsyncMock(return_value=experiments_payload)), \
+                patch.object(main, "get_owned_experiment_ids", return_value=set()):
             resp = asyncio.run(
                 main._dashboard(_make_dummy_request(), {"username": "alice", "email": "alice@es.net", "role": "user"})
             )
 
         data = resp.context["data"]
         node_ids = {n["id"] for n in data["topology"]["nodes"]}
-        assert node_ids == {"QPU-1", "BSM-1"}
-        assert len(data["topology"]["edges"]) == 1
-        assert data["topology"]["edges"][0]["from"] == "QPU-1"
-        assert len(data["link_states"]) == 1
-        assert data["link_states"][0]["src_cid"] == "QPU-1"
+        assert node_ids == {"QPU-1", "QPU-2", "BSM-1"}
+        assert len(data["topology"]["edges"]) == 2
+        assert len(data["link_states"]) == 2
+        assert [e["id"] for e in data["experiments"]] == ["exp-alice"]
+        assert data["calibrations"] == []
+        assert data["ws_path"] == "/api/ws"
 
     def test_dashboard_sets_alert_when_controller_not_responding(self):
         """Verify _dashboard degrades gracefully and sets alert when _get_topology fails."""

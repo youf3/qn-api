@@ -1153,6 +1153,62 @@ test('Experiment and Link Calibration tables display RUNNING while running and t
     assert.equal(phaseToColorClass('OK'), 'text-success');
 });
 
+test('MqttClient in wsPath bridge mode connects via WebSocket and routes events cleanly', () => {
+    const bus = new EventBus();
+    const events = [];
+    bus.on('mqtt:connected', () => events.push('connected'));
+    bus.on('mqtt:agent:heartbeat', (p) => events.push(['heartbeat', p.rid]));
+    bus.on('mqtt:link:stateUpdate', (p) => events.push(['link', p.src_cid, p.state]));
+
+    const origWebSocket = globalThis.WebSocket;
+    let openedUrl = null;
+    let instance = null;
+    globalThis.WebSocket = class MockWebSocket {
+        constructor(url) {
+            openedUrl = url;
+            this.closed = false;
+            instance = this;
+        }
+        close() {
+            this.closed = true;
+            if (this.onclose) this.onclose({ code: 1000, reason: 'client' });
+        }
+    };
+
+    try {
+        const mqtt = new MqttClient(bus, '127.0.0.1', 8081, { wsPath: '/api/ws', wsProto: 'wss:', wsHost: 'qncp.fabric:8443' });
+        mqtt.connect();
+        assert.equal(openedUrl, 'wss://qncp.fabric:8443/api/ws');
+
+        instance.onopen();
+        instance.onmessage({
+            data: JSON.stringify({
+                topic: 'monitor',
+                payload: JSON.stringify({ eventType: 'agentHeartbeat', rid: 'QPU-1' })
+            })
+        });
+        instance.onmessage({
+            data: JSON.stringify({
+                topic: 'monitor',
+                payload: JSON.stringify({
+                    eventType: 'linkStateUpdate',
+                    value: { src_cid: 'QPU-1', dst_cid: 'BSM-1', channel_id: '1', state: 'QUANTUM_UP' }
+                })
+            })
+        });
+
+        assert.deepEqual(events, ['connected', ['heartbeat', 'QPU-1'], ['link', 'QPU-1', 'QUANTUM_UP']]);
+        mqtt.disconnect();
+        assert.equal(instance.closed, true);
+    } finally {
+        if (origWebSocket === undefined) {
+            delete globalThis.WebSocket;
+        } else {
+            globalThis.WebSocket = origWebSocket;
+        }
+    }
+});
+
 
 
 

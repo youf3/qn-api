@@ -50,13 +50,70 @@ export class MqttClient {
         this._topic = options.topic || '#';
         this._reconnectDelay = options.reconnectDelay || 3000;
         this._isKnownRequestType = options.isKnownRequestType || (() => false);
+        this._wsPath = options.wsPath || null;
+        this._usePaho = Boolean(options.usePaho);
+        this._wsProto = options.wsProto || null;
+        this._wsHost = options.wsHost || null;
+        this._ws = null;
         this._client = null;
+        this._manualDisconnect = false;
+        this._reconnectTimer = null;
+    }
+
+    _buildWebSocketUrl() {
+        const wsPath = this._wsPath.startsWith('/') ? this._wsPath : `/${this._wsPath}`;
+        if (this._wsHost) {
+            const proto = this._wsProto || 'ws:';
+            return `${proto}//${this._wsHost}${wsPath}`;
+        }
+        if (typeof window !== 'undefined' && window.location && window.location.host) {
+            const proto = this._wsProto || (window.location.protocol === 'https:' ? 'wss:' : 'ws:');
+            return `${proto}//${window.location.host}${wsPath}`;
+        }
+        const proto = this._wsProto || 'ws:';
+        return `${proto}//${this._broker}:${this._port}${wsPath}`;
     }
 
     /**
-     * Establish the MQTT connection and begin listening.
+     * Establish the real-time event connection (authenticated /api/ws bridge by default,
+     * with Paho fallback when legacy standalone MQTT WebSockets are configured).
      */
     connect() {
+        this._manualDisconnect = false;
+        if (this._reconnectTimer) {
+            clearTimeout(this._reconnectTimer);
+            this._reconnectTimer = null;
+        }
+
+        if (this._wsPath && !this._usePaho && typeof WebSocket !== 'undefined') {
+            const wsUrl = this._buildWebSocketUrl();
+            this._ws = new WebSocket(wsUrl);
+            this._ws.onopen = () => {
+                console.log('Connected to QNCP WebSocket bridge at', wsUrl);
+                this._eventBus.emit('mqtt:connected', {});
+            };
+            this._ws.onmessage = (event) => {
+                try {
+                    const frame = JSON.parse(event.data);
+                    const payloadString = typeof frame.payload === 'string'
+                        ? frame.payload
+                        : JSON.stringify(frame.payload ?? {});
+                    this._onMessage({ topic: frame.topic || 'monitor', payloadString });
+                } catch (err) {
+                    console.error('Error decoding WebSocket bridge frame:', err.message);
+                }
+            };
+            this._ws.onclose = (ev) => {
+                if (!this._manualDisconnect) {
+                    this._onConnectionLost({ errorMessage: ev?.reason || `WebSocket closed (${ev?.code || 1006})` });
+                }
+            };
+            this._ws.onerror = (err) => {
+                console.error('WebSocket bridge error:', err?.message || err);
+            };
+            return;
+        }
+
         const clientID = 'client-' + Math.random().toString(16).substr(2, 8);
         this._client = new Paho.Client(this._broker, this._port, clientID);
 
@@ -76,15 +133,29 @@ export class MqttClient {
     }
 
     /**
-     * Disconnect from the broker.
+     * Disconnect from the broker or WebSocket bridge.
      */
     disconnect() {
+        this._manualDisconnect = true;
+        if (this._reconnectTimer) {
+            clearTimeout(this._reconnectTimer);
+            this._reconnectTimer = null;
+        }
+        if (this._ws) {
+            try {
+                this._ws.close();
+            } catch (e) {
+                // already closed
+            }
+            this._ws = null;
+        }
         if (this._client) {
             try {
                 this._client.disconnect();
             } catch (e) {
                 // already disconnected
             }
+            this._client = null;
         }
     }
 
@@ -167,6 +238,8 @@ export class MqttClient {
     _onConnectionLost(responseObject) {
         console.error('Connection lost:', responseObject.errorMessage);
         this._eventBus.emit('mqtt:disconnected', { errorMessage: responseObject.errorMessage });
-        setTimeout(() => this.connect(), this._reconnectDelay);
+        if (!this._manualDisconnect) {
+            this._reconnectTimer = setTimeout(() => this.connect(), this._reconnectDelay);
+        }
     }
 }

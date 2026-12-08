@@ -16,9 +16,15 @@ DEFAULT_TIMEOUT = 10.0
 
 class QuantNetClient(object):
     def __init__(self, config):
-        self.client = RPCClient(f"quant-net-api-{uuid.uuid4().hex}",
-                                host=config.mq_broker_host,
-                                port=config.mq_broker_port)
+        mq_kwargs = (
+            config.mq_connection_kwargs()
+            if hasattr(config, "mq_connection_kwargs")
+            else {"host": config.mq_broker_host, "port": config.mq_broker_port}
+        )
+        self.client = RPCClient(
+            f"quant-net-api-{uuid.uuid4().hex}",
+            **mq_kwargs,
+        )
 
         if config.schema_path:
             Schema.load_schema(config.schema_path)

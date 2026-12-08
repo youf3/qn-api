@@ -205,6 +205,8 @@ export class App {
             data.ws_host,
             data.ws_port,
             {
+                wsPath: data.ws_path || '/api/ws',
+                usePaho: Boolean(data.use_paho_mqtt),
                 isKnownRequestType: (rtype) =>
                     this.experimentStore.isKnownRequestType(rtype)
             }

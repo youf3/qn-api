@@ -21,15 +21,21 @@ def test_long_lived_plugin_routes_and_control_endpoints():
                 bell_state=None,
                 fidelity=None,
                 rate=None,
+                sequence_duration_sec=None,
             )
             assert res["status"]["value"] == "RUNNING"
             mock_ll.assert_awaited_once()
             assert mock_ll.call_args.kwargs["schedule"]["tick_ttl_sec"] == 600
+            assert mock_ll.call_args.kwargs["schedule"]["pause_extends_duration"] is True
 
             mock_llq.return_value = {"status": {"code": 8, "value": "RUNNING"}, "rid": "ll-1", "total": 2}
-            qres = await api_router.longlived_query("ll-1", action="ticks", limit=50, offset=0, since_seq=None)
+            qres = await api_router.longlived_query(
+                "ll-1", action="ticks", limit=50, offset=0, since_seq=None, yield_nodes=None
+            )
             assert qres["total"] == 2
-            mock_llq.assert_awaited_once_with(rid="ll-1", action="ticks", limit=50, offset=0, since_seq=None)
+            mock_llq.assert_awaited_once_with(
+                rid="ll-1", action="ticks", limit=50, offset=0, since_seq=None, yield_nodes=None
+            )
 
         with patch.object(api_router.client, "pauseExperiment", new_callable=AsyncMock) as mock_pause, \
              patch.object(api_router.client, "resumeExperiment", new_callable=AsyncMock) as mock_resume, \
@@ -41,7 +47,8 @@ def test_long_lived_plugin_routes_and_control_endpoints():
             mock_cancel.return_value = {"status": {"code": 1, "value": "CANCELLED"}, "exp_id": "exp-1"}
             mock_ticks.return_value = {"status": {"code": 0, "value": "OK"}, "ticks": [{"seq": 0}], "total": 1}
 
-            p = await api_router.pause_experiment("exp-1")
+            p = await api_router.pause_experiment("exp-1", yield_nodes=True)
+            mock_pause.assert_awaited_once_with("exp-1", yield_nodes=True)
             r = await api_router.resume_experiment("exp-1")
             c = await api_router.cancel_experiment("exp-1")
             t = await api_router.get_experiment_ticks("exp-1", limit=50, offset=0, since_seq=None)

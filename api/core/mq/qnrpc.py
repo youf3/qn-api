@@ -286,8 +286,10 @@ class QuantNetClient(object):
             payload["owner"] = owner
         return await self._call("egpRequest", payload)
 
-    async def longLivedExperiment(self, nodes, exp_type, schedule, owner=None,
-                                   pairs=None, bell_state=None, fidelity=None, rate=None):
+    async def longLivedExperiment(
+        self, nodes, exp_type, schedule, owner=None, pairs=None,
+        bell_state=None, fidelity=None, rate=None, sequence_duration_sec=None
+    ):
         payload = {
             "nodes": nodes,
             "expType": exp_type,
@@ -303,10 +305,14 @@ class QuantNetClient(object):
             payload["fidelity"] = fidelity
         if rate is not None:
             payload["rate"] = rate
+        if sequence_duration_sec is not None:
+            payload["sequenceDurationSec"] = float(sequence_duration_sec)
         return await self._call("longlivedRequest", payload, timeout=20.0)
 
-    async def queryLongLivedExperiment(self, rid: str, action: str = "status",
-                                        limit: int = None, offset: int = None, since_seq: int = None):
+    async def queryLongLivedExperiment(
+        self, rid: str, action: str = "status", limit: int = None,
+        offset: int = None, since_seq: int = None, yield_nodes: bool = None
+    ):
         payload = {"rid": str(rid), "action": action}
         if limit is not None:
             payload["limit"] = int(limit)
@@ -314,10 +320,15 @@ class QuantNetClient(object):
             payload["offset"] = int(offset)
         if since_seq is not None:
             payload["since_seq"] = int(since_seq)
+        if yield_nodes is not None:
+            payload["yield_nodes"] = bool(yield_nodes)
         return await self._call("longlivedQuery", payload)
 
-    async def pauseExperiment(self, exp_id: str):
-        return await self._call("experiment.pause", {"exp_id": str(exp_id)})
+    async def pauseExperiment(self, exp_id: str, yield_nodes: bool = None):
+        payload = {"exp_id": str(exp_id)}
+        if yield_nodes is not None:
+            payload["yield_nodes"] = bool(yield_nodes)
+        return await self._call("experiment.pause", payload)
 
     async def resumeExperiment(self, exp_id: str):
         return await self._call("experiment.resume", {"exp_id": str(exp_id)})

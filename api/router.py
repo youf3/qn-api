@@ -56,6 +56,8 @@ class LongLivedScheduleParams(BaseModel):
     max_iterations: Optional[int] = None
     on_out_of_spec: Optional[str] = "pause"
     execution_mode: Optional[str] = None
+    pause_extends_duration: Optional[bool] = True
+    yield_nodes_on_pause: Optional[bool] = False
     tick_ttl_sec: Optional[int] = None
 
 
@@ -324,6 +326,7 @@ async def longlived_submit(
     bell_state: Optional[str] = Query(None),
     fidelity: Optional[float] = Query(None),
     rate: Optional[float] = Query(None),
+    sequence_duration_sec: Optional[float] = Query(None),
 ):
     return await _rpc_request(
         client.longLivedExperiment(
@@ -335,6 +338,7 @@ async def longlived_submit(
             bell_state=bell_state,
             fidelity=fidelity,
             rate=rate,
+            sequence_duration_sec=sequence_duration_sec,
         ),
         operation="Long-lived experiment",
         context=f"exp_type={exp_type} nodes={nodes}",
@@ -348,10 +352,11 @@ async def longlived_query(
     limit: Optional[int] = Query(None),
     offset: Optional[int] = Query(None),
     since_seq: Optional[int] = Query(None),
+    yield_nodes: Optional[bool] = Query(None),
 ):
     return await _rpc_request(
         client.queryLongLivedExperiment(
-            rid=rid, action=action, limit=limit, offset=offset, since_seq=since_seq
+            rid=rid, action=action, limit=limit, offset=offset, since_seq=since_seq, yield_nodes=yield_nodes
         ),
         operation="Query long-lived experiment",
         context=f"rid={rid} action={action}",
@@ -359,9 +364,9 @@ async def longlived_query(
 
 
 @router.post("/experiments/{expid}/pause", summary="Pause a long-lived experiment", tags=["Experiments"])
-async def pause_experiment(expid: str):
+async def pause_experiment(expid: str, yield_nodes: Optional[bool] = Query(None)):
     return await _rpc_request(
-        client.pauseExperiment(expid),
+        client.pauseExperiment(expid, yield_nodes=yield_nodes),
         operation="Pause experiment",
         context=f"expid={expid}",
     )

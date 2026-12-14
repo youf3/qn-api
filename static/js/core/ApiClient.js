@@ -156,10 +156,77 @@ export class ApiClient {
 
     /**
      * Submit an entanglement generation request.
-     * @param {Object} params - { src, dst, pairs, bellState, fidelity }
+     * @param {Object} params - { src, dst, pairs, bellState, fidelity, owner }
      * @returns {Promise<Object>}
      */
-    postEgp({ src, dst, pairs, bellState, fidelity }) {
-        return this._post('egp', { src, dst, pairs, bellState, fidelity });
+    postEgp({ src, dst, pairs, bellState, fidelity, owner }) {
+        return this._post('egp', { src, dst, pairs, bellState, fidelity, owner });
+    }
+
+    // ── Long-Lived Experiments ────────────────────────────
+
+    /**
+     * Submit a long-lived experiment request.
+     * @param {Object} params
+     * @returns {Promise<Object>}
+     */
+    postLongLived({
+        nodes, exp_type, schedule, owner, pairs, bell_state, fidelity, rate
+    }) {
+        return this._post(
+            'longlived',
+            { nodes, exp_type, owner, pairs, bell_state, fidelity, rate },
+            schedule
+        );
+    }
+
+    /**
+     * Query a long-lived experiment via longlivedQuery.
+     * @param {string} rid
+     * @param {Object} [opts]
+     * @returns {Promise<Object>}
+     */
+    getLongLived(rid, { action = 'status', limit, offset, since_seq, yield_nodes } = {}) {
+        return this._get(`longlived/${rid}`, { action, limit, offset, since_seq, yield_nodes });
+    }
+
+    /**
+     * Pause a running long-lived experiment.
+     * @param {string} expId
+     * @param {Object} [opts]
+     * @param {boolean} [opts.yieldNodes]
+     * @returns {Promise<Object>}
+     */
+    pauseExperiment(expId, { yieldNodes } = {}) {
+        const params = (yieldNodes !== undefined && yieldNodes !== null) ? { yield_nodes: yieldNodes } : {};
+        return this._post(`experiments/${expId}/pause`, params);
+    }
+
+    /**
+     * Resume a paused long-lived experiment.
+     * @param {string} expId
+     * @returns {Promise<Object>}
+     */
+    resumeExperiment(expId) {
+        return this._post(`experiments/${expId}/resume`);
+    }
+
+    /**
+     * Cancel a long-lived experiment.
+     * @param {string} expId
+     * @returns {Promise<Object>}
+     */
+    cancelExperiment(expId) {
+        return this._post(`experiments/${expId}/cancel`);
+    }
+
+    /**
+     * Fetch tick history for a long-lived experiment.
+     * @param {string} expId
+     * @param {Object} [opts]
+     * @returns {Promise<Object>}
+     */
+    getExperimentTicks(expId, { limit = 100, offset = 0, since_seq } = {}) {
+        return this._get(`experiments/${expId}/ticks`, { limit, offset, since_seq });
     }
 }

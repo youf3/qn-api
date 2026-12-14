@@ -1,6 +1,9 @@
 import asyncio
 from unittest.mock import AsyncMock, patch
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
 from api import router as api_router
 from api.router import LongLivedScheduleParams
 
@@ -60,3 +63,46 @@ def test_long_lived_plugin_routes_and_control_endpoints():
             mock_ticks.assert_awaited_once_with("exp-1", limit=50, offset=0, since_seq=None)
 
     asyncio.run(_run())
+
+
+def test_fastapi_serialization_preserves_status_message_and_long_lived_state():
+    app = FastAPI()
+    app.include_router(api_router.router)
+    client = TestClient(app)
+
+    rejection = {
+        "status": {
+            "code": 5,
+            "value": "INVALID_ARGUMENT",
+            "message": "sequence_duration 2.5s exceeds inter-tick gap 1.90s",
+        },
+        "rid": "ll-rej-1",
+    }
+    exp_doc = {
+        "id": "ll-run-1",
+        "type": "longlivedRequest",
+        "status": {"code": 9, "value": "PAUSED", "message": "manual pause"},
+        "created_at": 1700000000.0,
+        "updated_at": 1700000005.0,
+        "long_lived_state": {"execution_mode": "periodic_burst", "seq_dur_sec": 0.4, "paused": True},
+        "parameters": {"exp_name": "Long-Lived Entanglement", "path": ["LBNL-Q", "UCB-Q"]},
+        "result": {"summary": {"ticks_completed": 3}},
+    }
+
+    with patch.object(api_router.client, "longLivedExperiment", new_callable=AsyncMock, return_value=rejection), \
+         patch.object(api_router.client, "getExperiment", new_callable=AsyncMock, return_value=[exp_doc]):
+        post_resp = client.post(
+            "/longlived",
+            params={"nodes": ["LBNL-Q", "UCB-Q"], "exp_type": "entanglement"},
+            json={"duration_sec": 30, "interval_sec": 2.0},
+        )
+        assert post_resp.status_code == 200
+        assert post_resp.json()["status"]["message"] == rejection["status"]["message"]
+
+        get_resp = client.get("/experiments")
+        assert get_resp.status_code == 200
+        body = get_resp.json()
+        assert len(body) == 1
+        assert body[0]["status"]["message"] == "manual pause"
+        assert body[0]["long_lived_state"]["seq_dur_sec"] == 0.4
+        assert "longlivedRequest" in api_router.Config().request_types

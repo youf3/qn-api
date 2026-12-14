@@ -204,6 +204,11 @@
                             <i class="fa-solid fa-atom me-2"></i>New EGP (Entanglement Generation)
                         </a>
                     </li>
+                    <li>
+                        <a class="dropdown-item" href="#" onclick="app.longLivedModal.open('burst')">
+                            <i class="fa-solid fa-clock-rotate-left me-2"></i>New Long-Lived Experiment
+                        </a>
+                    </li>
                     <li><hr class="dropdown-divider"></li>
                     <li>
                         <a class="dropdown-item" href="#" onclick="app.spgModal.open('spg')">
@@ -228,6 +233,77 @@
         </div>
 
         <div class="row g-4">
+            <div class="col-12">
+                <div class="card shadow-sm" id="long-lived-card">
+                    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span class="fw-semibold">Live Long-Lived &amp; Local Calibration Monitor</span>
+                            <select class="form-select form-select-sm" id="ll-exp-select" style="width: auto; min-width: 220px;">
+                                <option value="">No long-lived experiments yet</option>
+                            </select>
+                            <span id="ll-status-badge" class="badge bg-secondary">IDLE</span>
+                            <span id="ll-mode-badge" class="badge bg-light text-dark border">no active selection</span>
+                            <span id="ll-nodes-badge" class="badge bg-light text-dark border">—</span>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-1">
+                            <button type="button" class="btn btn-warning btn-sm" id="ll-btn-pause" disabled>Pause</button>
+                            <button type="button" class="btn btn-info btn-sm text-dark" id="ll-btn-yield" disabled>Pause + Yield</button>
+                            <button type="button" class="btn btn-success btn-sm" id="ll-btn-resume" disabled>Resume</button>
+                            <button type="button" class="btn btn-outline-primary btn-sm" id="ll-btn-egp">Inject Short EGP</button>
+                            <button type="button" class="btn btn-danger btn-sm" id="ll-btn-cancel" disabled>Cancel</button>
+                            <button type="button" class="btn btn-primary btn-sm" id="ll-btn-new">+ New</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="ll-btn-clear">Clear</button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="d-flex flex-wrap gap-3 align-items-center small mb-3 px-2 py-2 bg-light rounded border">
+                            <span><strong>Ticks OK:</strong> <span id="ll-kpi-ticks">0</span></span>
+                            <span><strong>Paused Ticks:</strong> <span id="ll-kpi-paused">0</span></span>
+                            <span><strong>Max Offset:</strong> <span id="ll-kpi-jitter">—</span></span>
+                            <span><strong>Paused Time:</strong> <span id="ll-kpi-paused-sec">0.0 s</span></span>
+                            <span><strong>Metrics:</strong> <span id="ll-kpi-metric">—</span></span>
+                        </div>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center mb-1 small gap-2">
+                            <div class="d-flex flex-wrap align-items-center gap-3">
+                                <span class="text-muted">Cadence bars vs. Local Calibration spans</span>
+                                <div class="form-check form-check-inline mb-0">
+                                    <input class="form-check-input" type="checkbox" id="ll-endpoints-only" checked>
+                                    <label class="form-check-label" for="ll-endpoints-only">Endpoints only</label>
+                                </div>
+                            </div>
+                            <div class="d-flex align-items-center gap-1">
+                                <span class="text-muted me-1">Window:</span>
+                                <div class="btn-group btn-group-sm" role="group" aria-label="Timeline window">
+                                    <button type="button" class="btn btn-outline-secondary py-0 px-2" data-ll-window="15">15s</button>
+                                    <button type="button" class="btn btn-outline-secondary py-0 px-2 active" data-ll-window="30">30s</button>
+                                    <button type="button" class="btn btn-outline-secondary py-0 px-2" data-ll-window="60">60s</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mb-3" style="height: 220px;">
+                            <canvas id="ll-timeline-chart" style="width: 100%; height: 220px;"></canvas>
+                        </div>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center mb-1 small gap-2">
+                            <span class="fw-semibold text-muted">Live Experiment Measurement</span>
+                            <span id="ll-meas-live-badge" class="badge bg-secondary">Waiting for measurements...</span>
+                        </div>
+                        <div class="mb-3" style="height: 175px;">
+                            <canvas id="ll-measurement-chart" style="width: 100%; height: 175px;"></canvas>
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <div class="fw-semibold small text-muted mb-1">LONG-LIVED EXPERIMENT STREAM</div>
+                                <pre id="ll-left-stream" class="form-control font-monospace small bg-dark text-light mb-0" style="height: 220px; overflow-y: auto; white-space: pre;"></pre>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="fw-semibold small text-muted mb-1">AGENT LOCAL CALIBRATIONS &amp; INTERLEAVED EVENTS</div>
+                                <pre id="ll-right-stream" class="form-control font-monospace small bg-dark text-light mb-0" style="height: 220px; overflow-y: auto; white-space: pre;"></pre>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <div class="col-12">
                 <div class="card shadow-sm d-flex flex-column" id="exp-card">
                     <div class="card-header text-start fw-semibold">Experiments</div>
@@ -692,6 +768,114 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-primary" onclick="app.egpModal.submit()">Submit</button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Long-Lived Experiment Modal -->
+<div class="modal fade" id="LongLivedModal" tabindex="-1" aria-labelledby="LongLivedModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="LongLivedModalLabel">New Long-Lived Experiment</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                    <span class="small text-muted fw-semibold">Demo Presets:</span>
+                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="app.longLivedModal.applyPreset('burst')">Burst Demo (LBNL-Q ↔ UCB-Q)</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="app.longLivedModal.applyPreset('resident')">Resident Demo (UCB-Q)</button>
+                </div>
+                <div id="llModalError" class="alert alert-danger d-none" role="alert"></div>
+                <form id="longLivedForm">
+                    <div class="mb-3">
+                        <label for="llExpType" class="form-label">Experiment Type</label>
+                        <select class="form-select" id="llExpType">
+                            <option value="entanglement" selected>entanglement (periodic burst)</option>
+                            <option value="shared_resident">shared_resident (continuous preemptible)</option>
+                            <option value="shared_monitor">shared_monitor (periodic monitor)</option>
+                            <option value="spg">spg (single photon source)</option>
+                            <option value="bsm">bsm (BSM stability)</option>
+                        </select>
+                        <div id="llExpTypeHelp" class="form-text"></div>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label for="llNode1" class="form-label">Node 1</label>
+                            <select class="form-select" id="llNode1"></select>
+                        </div>
+                        <div class="col-md-4" id="llNode2Group">
+                            <label for="llNode2" class="form-label">Node 2</label>
+                            <select class="form-select" id="llNode2"></select>
+                        </div>
+                        <div class="col-md-4 d-none" id="llNode3Group">
+                            <label for="llNode3" class="form-label">Node 3 (Optional)</label>
+                            <select class="form-select" id="llNode3"></select>
+                        </div>
+                    </div>
+                    <div class="row g-3 mb-3" id="llEntanglementFields">
+                        <div class="col-md-4">
+                            <label for="llPairs" class="form-label">Pairs / Tick</label>
+                            <input type="number" class="form-control" id="llPairs" min="1" value="1">
+                        </div>
+                        <div class="col-md-4">
+                            <label for="llBellState" class="form-label">Bell State</label>
+                            <select class="form-select" id="llBellState"></select>
+                        </div>
+                        <div class="col-md-4">
+                            <label for="llFidelity" class="form-label">Target Fidelity</label>
+                            <input type="number" class="form-control" id="llFidelity" min="0.01" max="1" step="0.05" value="0.9">
+                        </div>
+                    </div>
+                    <div class="mb-3 d-none" id="llRateGroup">
+                        <label for="llRate" class="form-label">Rate (Hz)</label>
+                        <input type="number" class="form-control" id="llRate" min="0.1" step="1" value="10">
+                    </div>
+                    <hr>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label for="llDuration" class="form-label">Duration (s)</label>
+                            <input type="number" class="form-control" id="llDuration" min="1" step="1" value="90">
+                        </div>
+                        <div class="col-md-4">
+                            <label for="llInterval" class="form-label">Interval Δt (s)</label>
+                            <input type="number" class="form-control" id="llInterval" min="0.1" step="0.5" value="2.0">
+                        </div>
+                        <div class="col-md-4">
+                            <label for="llMaxIter" class="form-label">Max Iterations (opt)</label>
+                            <input type="number" class="form-control" id="llMaxIter" min="1" step="1" placeholder="unlimited">
+                        </div>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label for="llOnOutOfSpec" class="form-label">On Out-of-Spec</label>
+                            <select class="form-select" id="llOnOutOfSpec">
+                                <option value="pause" selected>pause</option>
+                                <option value="continue">continue</option>
+                                <option value="fail">fail</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="llTickTtl" class="form-label">Tick TTL (s, opt)</label>
+                            <input type="number" class="form-control" id="llTickTtl" min="1" step="1" placeholder="default">
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap gap-4">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="llPauseExtends" checked>
+                            <label class="form-check-label" for="llPauseExtends">Pause extends duration budget</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="llYieldOnPause">
+                            <label class="form-check-label" for="llYieldOnPause">Yield reserved nodes on pause</label>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" onclick="app.longLivedModal.submit()">Submit</button>
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
             </div>
         </div>

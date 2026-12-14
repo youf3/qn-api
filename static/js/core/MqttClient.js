@@ -135,6 +135,14 @@ export class MqttClient {
         else if (data.eventType === 'experimentResult') {
             this._eventBus.emit('mqtt:experiment:result', { data });
         }
+        else if (data.eventType === 'experimentTick') {
+            this._eventBus.emit('mqtt:experiment:tick', {
+                rid: data.rid,
+                ts: data.ts,
+                value: data.value,
+                raw: data
+            });
+        }
 
         // ── agentCalibrationResponse (message field) ─────────────────────
         if (data.message && data.message.toLowerCase() === 'agentcalibrationresponse') {

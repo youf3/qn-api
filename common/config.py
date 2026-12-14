@@ -36,16 +36,21 @@ def config_get(section, option, raise_exception=True, default=None, check_config
 __CONFIG = ConfigParser.ConfigParser(os.environ)
 
 __CONFIGFILES = list()
+if "QUANTNET_CONFIG" in os.environ:
+    __CONFIGFILES.append(os.environ["QUANTNET_CONFIG"])
 for i in ["QUANTNET_HOME", "VIRTUAL_ENV"]:
     if i in os.environ:
         __CONFIGFILES.append(f"{os.environ[i]}/etc/quantnet.cfg")
         __CONFIGFILES.append(f"{os.environ[i]}/conf/quantnet.cfg")
+        __CONFIGFILES.append(f"{os.environ[i]}/config/quantnet.cfg")
 __CONFIGFILES.append("/opt/quantnet/etc/quantnet.cfg")
 
 __HAS_CONFIG = False
+_LOADED_CONFIG = None
 for configfile in __CONFIGFILES:
     __HAS_CONFIG = __CONFIG.read(configfile) == [configfile]
     if __HAS_CONFIG:
+        _LOADED_CONFIG = configfile
         break
 
 if not __HAS_CONFIG:
@@ -99,12 +104,26 @@ class Config:
         self.request_types = config_get(
             "main",
             "request_types",
-            default=["spgRequest", "egpRequest", "bsmRequest", "dqcRequest", "agentExperiment"],
+            default=["spgRequest", "egpRequest", "bsmRequest", "dqcRequest", "longlivedRequest", "agentExperiment"],
         )
         try:
             self.schema_path = config_get("schemas", "path")
         except Exception:
             self.schema_path = None
+        if self.schema_path and not os.path.isabs(self.schema_path) and not os.path.isdir(self.schema_path):
+            if _LOADED_CONFIG:
+                cfg_dir = os.path.dirname(os.path.abspath(_LOADED_CONFIG))
+                for base in (cfg_dir, os.path.dirname(cfg_dir)):
+                    cand = os.path.normpath(os.path.join(base, self.schema_path))
+                    if os.path.isdir(cand):
+                        self.schema_path = cand
+                        break
+        if not self.schema_path or not os.path.isdir(self.schema_path):
+            sibling_schema = os.path.normpath(
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "qn-plugins", "plugins", "schema")
+            )
+            if os.path.isdir(sibling_schema):
+                self.schema_path = sibling_schema
 
     def get(self, section, option, raise_exception=True, default=None, check_config_table=True):
         return config_get(

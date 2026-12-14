@@ -13,6 +13,8 @@ import { CalibrationTable } from './components/CalibrationTable.js';
 import { TopologyGraph } from './components/TopologyGraph.js';
 import { PageNavigator } from './components/PageNavigator.js';
 import { ExperimentModal } from './components/modals/ExperimentModal.js';
+import { LongLivedModal } from './components/modals/LongLivedModal.js';
+import { LongLivedPanel } from './components/LongLivedPanel.js';
 import { CalibrationDetailsModal } from './components/modals/CalibrationDetailsModal.js';
 import { CalibrationFormModal } from './components/modals/CalibrationFormModal.js';
 import { PingModal } from './components/modals/PingModal.js';
@@ -81,8 +83,39 @@ export class App {
         this.expSortDescending = this.experimentStore.sortDescending.experiments;
         this.calSortDescending = this.experimentStore.sortDescending.calibrations;
 
-        // ── Instantiate modal components ─────────────────────────────────
-        this.experimentModal = new ExperimentModal('ExperimentDetailsModal');
+        // ── Instantiate modal & monitor components ────────────────────────
+        this.longLivedPanel = new LongLivedPanel({
+            apiClient: this.apiClient,
+            getUsername: () => this.username,
+            onExperimentAction: (expId) => this._refreshExperimentById(expId),
+            onUnknownExperiment: (expId) => this._refreshExperimentById(expId),
+        });
+        const expActionHandlers = {
+            onPause: (exp) => this.longLivedPanel.pause(false, exp.id),
+            onPauseYield: (exp) => this.longLivedPanel.pause(true, exp.id),
+            onResume: (exp) => this.longLivedPanel.resume(exp.id),
+            onCancel: (exp) => this.longLivedPanel.cancel(exp.id),
+            onMonitor: (exp) => {
+                this.switchPage('experiments');
+                this.longLivedPanel.selectExperiment(exp.id, { fetchHistory: true, pinned: true });
+            },
+        };
+        this.experimentModal = new ExperimentModal('ExperimentDetailsModal', {
+            apiClient: this.apiClient,
+            ...expActionHandlers,
+        });
+        this.longLivedModal = new LongLivedModal('LongLivedModal', {
+            apiClient: this.apiClient,
+            getUsername: () => this.username,
+            getNodes: () => this._getModalNodeList(),
+            onSubmitted: async (data) => {
+                if (data?.rid) {
+                    this.longLivedPanel._userPinnedSelection = false;
+                    await this._refreshExperimentById(data.rid);
+                    this.longLivedPanel.selectExperiment(data.rid, { fetchHistory: true, pinned: false });
+                }
+            },
+        });
         this.calibDetailsModal = new CalibrationDetailsModal('CalibrationDetailsModal');
         this.calibFormModal = new CalibrationFormModal('CalibrationModal');
         this.pingModal = new PingModal('AgentPingModal', {
@@ -103,7 +136,8 @@ export class App {
         this.debugPanel = new DebugPanel('debug-panel');
         this.experimentTable = new ExperimentTable('exp-table-body', {
             cardSelector: '#exp-card',
-            onOpenModal: (exp) => this.experimentModal.open(exp)
+            onOpenModal: (exp) => this.experimentModal.open(exp),
+            ...expActionHandlers,
         });
         this.calibrationTable = new CalibrationTable('calibration-table-body', {
             cardSelector: '#cal-card',
@@ -173,6 +207,8 @@ export class App {
                     }
                 } else if (page === 'debug' && this.debugPanel) {
                     this.debugPanel.flush();
+                } else if (page === 'experiments' && this.longLivedPanel) {
+                    this.longLivedPanel.onPageShown();
                 }
             }
         });
@@ -221,6 +257,9 @@ export class App {
             this.agentTable.incrementLastSeen(this.nodes);
             this.probeTable.incrementAge();
             this._updatePageBadges();
+            if (typeof document === 'undefined' || !document.hidden) {
+                this.longLivedPanel.refreshTimelineWindow();
+            }
         }, 1000);
 
         // ── Page load ────────────────────────────────────────────────────
@@ -295,6 +334,11 @@ export class App {
         setInterval(() => {
             this._pollNodeStates().finally(() => this._pollLinkStates(true));
         }, 5000);
+        setInterval(() => {
+            if (typeof document === 'undefined' || !document.hidden) {
+                this.longLivedPanel.pollActiveTicks();
+            }
+        }, 2000);
         this.experimentTable.render(
             this.experimentStore.getExperiments(),
             this.expSortDescending
@@ -310,7 +354,68 @@ export class App {
             this.agentStore.nodeList()
         );
         this.spgModal.populateSources(this.agentStore.nodeList());
+        this.longLivedModal.populateNodes(this._getModalNodeList());
+        this.longLivedPanel.syncExperiments(this.experimentStore.getExperiments());
+        if (initialPage === 'experiments') {
+            this.longLivedPanel.onPageShown();
+        }
         this._updatePageBadges();
+    }
+
+    /**
+     * Fetch a single experiment record and update store, table, and long-lived panel.
+     * @param {string} rid
+     * @returns {Promise<void>}
+     * @private
+     */
+    _refreshExperimentById(rid) {
+        if (!rid) return Promise.resolve();
+        return fetch(`api/experiments/${rid}?request=true`)
+            .then(response => {
+                if (!response.ok) {
+                    return response.json().then(body => {
+                        throw new Error(body.detail || body.error || `Status ${response.status}`);
+                    }).catch(parseErr => {
+                        if (parseErr.message && !parseErr.message.startsWith('Status')) {
+                            throw parseErr;
+                        }
+                        throw new Error(`Request failed with status ${response.status}`);
+                    });
+                }
+                return response.json();
+            })
+            .then(experimentData => {
+                this.experimentStore.addExperiments(experimentData);
+                this.experimentTable.render(
+                    this.experimentStore.getExperiments(),
+                    this.expSortDescending
+                );
+                this.longLivedPanel.syncExperiments(this.experimentStore.getExperiments());
+                this._updatePageBadges();
+            })
+            .catch(error => console.error('Error fetching experiment data:', error.message));
+    }
+
+    /**
+     * Merge agent records and topology graph nodes into a deduplicated node list for modals.
+     * @returns {Array<Object>}
+     * @private
+     */
+    _getModalNodeList() {
+        const merged = new Map();
+        const add = (n) => {
+            const id = n?.systemSettings?.ID || n?.id;
+            if (!id) return;
+            const prev = merged.get(id);
+            const hasType = Boolean(n?.systemSettings?.type || n?.type);
+            if (!prev || (!prev.systemSettings?.type && !prev.type && hasType)) {
+                merged.set(id, n);
+            }
+        };
+        (this.agentStore.nodeList() || []).forEach(add);
+        const topoNodes = this.experimentStore.getTopology()?.nodes;
+        (Array.isArray(topoNodes) ? topoNodes : []).forEach(add);
+        return Array.from(merged.values());
     }
 
     /** @private */
@@ -373,6 +478,14 @@ export class App {
                     }
                 });
                 this.agentTable.updateLastSeenDisplay(this.nodes);
+                const mergedNodes = this._getModalNodeList();
+                if (
+                    this.longLivedModal &&
+                    mergedNodes.length > 0 &&
+                    mergedNodes.length > this.longLivedModal.getNodeIds().length
+                ) {
+                    this.longLivedModal.populateNodes(mergedNodes);
+                }
             })
             .catch(() => {})
             .finally(() => {
@@ -383,6 +496,13 @@ export class App {
     /** @private */
     _wireEventBus() {
         const eb = this.eventBus;
+
+        eb.on('mqtt:connected', () => {
+            this.longLivedPanel.setMqttConnected(true);
+        });
+        eb.on('mqtt:disconnected', () => {
+            this.longLivedPanel.setMqttConnected(false);
+        });
 
         // Agent heartbeat
         eb.on('mqtt:agent:heartbeat', ({ rid, raw }) => {
@@ -418,6 +538,7 @@ export class App {
                 this.nodes[rid].lastState = normState;
             }
             this.agentTable.updateStatusIcon(this.nodes, rid, stateToIconColor);
+            this.longLivedPanel.handleAgentState({ rid, value, ts: raw?.ts });
         });
 
         // Link & quantum probe state update
@@ -467,7 +588,7 @@ export class App {
             const agentData = this.agentCalibrationData[agentId];
             const taskMap = agentData.tasks;
 
-            if (value.dag_traversal === 'inspect' &&
+            if (value && value.dag_traversal === 'inspect' &&
                 value.task_name && value.state) {
                 const taskName = value.task_name;
                 const taskState = value.state;
@@ -486,7 +607,7 @@ export class App {
                         );
                     }
                 }
-            } else if (value.dag_traversal === 'change' && value.task_state) {
+            } else if (value && value.dag_traversal === 'change' && value.task_state) {
                 const taskName = value.task_name;
                 const taskState = value.state;
                 taskMap.set(taskName, taskState);
@@ -498,6 +619,7 @@ export class App {
             if (rid === this.activeAgentId) {
                 this.agentModal.updateCalibrationModal(agentId);
             }
+            this.longLivedPanel.handleTaskPhase({ rid, value, ts: raw?.ts });
         });
 
         // Agent task scheduler task
@@ -511,12 +633,22 @@ export class App {
             if (rid === this.activeAgentId) {
                 this.agentModal.updateCalibrationModal(agentId);
             }
+            this.longLivedPanel.handleTaskUpdate({ rid, value, ts: raw?.ts });
             this.debugPanel.addMessage(JSON.stringify(raw));
         });
 
         // Agent task result
         eb.on('mqtt:agent:taskResult', ({ data }) => {
             this.calibChart.handleTaskResult(data);
+            this.longLivedPanel.handleTaskResult({ data });
+        });
+
+        // Long-lived experiment tick
+        eb.on('mqtt:experiment:tick', ({ rid, ts, value, raw }) => {
+            this.longLivedPanel.handleTick({ rid, ts, value });
+            if (raw) {
+                this.debugPanel.addMessage(JSON.stringify(raw));
+            }
         });
 
         // Experiment result
@@ -574,41 +706,7 @@ export class App {
                 showToast(`${data.rtype} failed:<br>${mqttErr}`, 'danger');
             }
             const rid = data.rid;
-            const url = `api/experiments/${rid}?request=true`;
-            fetch(url)
-                .then(response => {
-                    if (!response.ok) {
-                        return response.json().then(body => {
-                            throw new Error(
-                                body.detail || body.error ||
-                                `Status ${response.status}`
-                            );
-                        }).catch(parseErr => {
-                            if (parseErr.message &&
-                                !parseErr.message.startsWith('Status')) {
-                                throw parseErr;
-                            }
-                            throw new Error(
-                                `Request failed with status ${response.status}`
-                            );
-                        });
-                    }
-                    return response.json();
-                })
-                .then(experimentData => {
-                    console.log('Experiment Data Received:', experimentData);
-                    this.experimentStore.addExperiments(experimentData);
-                    this.experimentTable.render(
-                        this.experimentStore.getExperiments(),
-                        this.expSortDescending
-                    );
-                    this._updatePageBadges();
-                })
-                .catch(error =>
-                    console.error(
-                        'Error fetching experiment data:', error.message
-                    )
-                );
+            this._refreshExperimentById(rid);
         });
 
         // Token-based callbacks
@@ -684,6 +782,45 @@ export class App {
                 this.debugPanel.clear();
                 this._updatePageBadges();
             });
+
+        // Long-lived experiment monitor controls
+        document.getElementById('ll-exp-select')
+            ?.addEventListener('change', (e) => {
+                if (e.target.value) {
+                    this.longLivedPanel.selectExperiment(e.target.value, { fetchHistory: true, pinned: true });
+                }
+            });
+        document.getElementById('ll-btn-pause')
+            ?.addEventListener('click', () => this.longLivedPanel.pause(false));
+        document.getElementById('ll-btn-yield')
+            ?.addEventListener('click', () => this.longLivedPanel.pause(true));
+        document.getElementById('ll-btn-resume')
+            ?.addEventListener('click', () => this.longLivedPanel.resume());
+        document.getElementById('ll-btn-egp')
+            ?.addEventListener('click', () => this.longLivedPanel.injectShortEgp());
+        document.getElementById('ll-btn-cancel')
+            ?.addEventListener('click', () => this.longLivedPanel.cancel());
+        document.getElementById('ll-btn-new')
+            ?.addEventListener('click', () => this.longLivedModal.open('burst'));
+        document.getElementById('ll-btn-clear')
+            ?.addEventListener('click', () => this.longLivedPanel.clearStreams());
+        document.getElementById('llExpType')
+            ?.addEventListener('change', () => this.longLivedModal.onExpTypeChange());
+        document.getElementById('ll-endpoints-only')
+            ?.addEventListener('change', (e) => {
+                this.longLivedPanel.setEndpointsOnly(Boolean(e.target.checked));
+            });
+        if (typeof document.querySelectorAll === 'function') {
+            document.querySelectorAll('[data-ll-window]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const sec = Number(btn.getAttribute('data-ll-window'));
+                    this.longLivedPanel.setWindowSec(sec);
+                    document.querySelectorAll('[data-ll-window]').forEach(other => {
+                        other.classList?.toggle('active', other === btn);
+                    });
+                });
+            });
+        }
 
         // Sort headers
         document.getElementById('exp-time-header')

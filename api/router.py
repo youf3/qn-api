@@ -48,6 +48,7 @@ class SimulationParams(BaseModel):
 class Status(BaseModel):
     code: int
     value: str
+    message: Optional[str] = None
 
 
 class LongLivedScheduleParams(BaseModel):

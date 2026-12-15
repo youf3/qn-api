@@ -4,6 +4,7 @@ const BELL_STATES = ['∣Φ+⟩', '∣Φ-⟩', '∣Ψ+⟩', '∣Ψ-⟩'];
 
 const EXP_TYPE_HELP = {
     entanglement: 'Requires 2 QNodes (e.g., LBNL-Q and UCB-Q) for periodic entanglement bursts.',
+    shared_entanglement: 'Requires 2 QNodes (e.g., LBNL-Q and UCB-Q). Periodic bursts that allow short experiments in inter-tick gaps.',
     shared_resident: 'Requires 1 QNode (e.g., UCB-Q). Runs continuously and yields to local calibrations.',
     shared_monitor: 'Requires 1 QNode. Periodic non-exclusive monitoring ticks.',
     spg: 'Requires 1 or 2 QNodes for periodic single-photon generation.',
@@ -210,9 +211,9 @@ export class LongLivedModal {
      */
     onExpTypeChange() {
         const expType = this._getVal('llExpType') || 'entanglement';
-        const showNode2 = ['entanglement', 'spg', 'bsm'].includes(expType);
+        const showNode2 = ['entanglement', 'shared_entanglement', 'spg', 'bsm'].includes(expType);
         const showNode3 = expType === 'bsm';
-        const showEnt = expType === 'entanglement';
+        const showEnt = ['entanglement', 'shared_entanglement'].includes(expType);
         const showRate = ['shared_resident', 'shared_monitor', 'spg', 'bsm'].includes(expType);
 
         this._setVisible('llNode2Group', showNode2);
@@ -241,7 +242,7 @@ export class LongLivedModal {
         }
 
         let nodes = [node1];
-        if (expType === 'entanglement') {
+        if (['entanglement', 'shared_entanglement'].includes(expType)) {
             if (!node2) throw new Error('Entanglement requires both Node 1 and Node 2.');
             nodes = [node1, node2];
         } else if (expType === 'spg') {
@@ -261,8 +262,8 @@ export class LongLivedModal {
         if (!Number.isFinite(durationSec) || durationSec <= 0) {
             throw new Error('Duration (s) must be greater than 0.');
         }
-        if (!Number.isFinite(intervalSec) || intervalSec <= 0) {
-            throw new Error('Interval (s) must be greater than 0.');
+        if (!Number.isFinite(intervalSec) || intervalSec < 0.005) {
+            throw new Error('Interval (s) must be at least 0.005s (5 ms).');
         }
 
         const schedule = {
@@ -298,7 +299,7 @@ export class LongLivedModal {
             owner: this._getUsername() || undefined,
         };
 
-        if (expType === 'entanglement') {
+        if (['entanglement', 'shared_entanglement'].includes(expType)) {
             const pairs = Number(this._getVal('llPairs'));
             const fidelity = Number(this._getVal('llFidelity'));
             if (!Number.isInteger(pairs) || pairs <= 0) {

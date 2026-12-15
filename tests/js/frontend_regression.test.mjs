@@ -13,6 +13,7 @@ import { CalibrationChart } from '../../static/js/components/charts/CalibrationC
 import { PolTrackingChart } from '../../static/js/components/charts/PolTrackingChart.js';
 import { ExperimentTable } from '../../static/js/components/ExperimentTable.js';
 import { CalibrationTable } from '../../static/js/components/CalibrationTable.js';
+import { CalibrationFormModal } from '../../static/js/components/modals/CalibrationFormModal.js';
 import { ExperimentStore } from '../../static/js/models/ExperimentStore.js';
 import { stateToIconColor, getApiError, phaseToColorClass } from '../../static/js/utils/formatters.js';
 
@@ -1151,6 +1152,262 @@ test('Experiment and Link Calibration tables display RUNNING while running and t
     assert.equal(statusCell.classList.contains('fw-bold'), false);
     assert.equal(phaseToColorClass('RUNNING'), 'text-primary fw-bold');
     assert.equal(phaseToColorClass('OK'), 'text-success');
+});
+
+test('CalibrationFormModal filters source to QNode and destination to BSMNode with LBNL-Q -> LBNL-BSM default', () => {
+    const prevDocument = globalThis.document;
+    const elements = {};
+    const makeSelect = (id) => ({
+        id,
+        children: [],
+        _innerHTML: '',
+        value: '',
+        set innerHTML(v) {
+            this._innerHTML = v;
+            if (v === '') this.children = [];
+        },
+        get innerHTML() { return this._innerHTML; },
+        appendChild(opt) {
+            this.children.push(opt);
+            if (!this.value && opt.value) this.value = opt.value;
+        },
+    });
+    ['calibrationType', 'source', 'destination', 'egpSource', 'egpDestination', 'bellState'].forEach(id => {
+        elements[id] = makeSelect(id);
+    });
+    globalThis.document = {
+        getElementById: (id) => elements[id] || null,
+        createElement: () => ({ value: '', textContent: '' }),
+    };
+    try {
+        const modal = new CalibrationFormModal('CalibrationModal');
+        modal.populateDropdowns({ 1: 'Polarization' }, [
+            { systemSettings: { ID: 'UCB-BSM', type: 'BSMNode' } },
+            { systemSettings: { ID: 'LBNL-Q', type: 'QNode' } },
+            { systemSettings: { ID: 'UCB-Q', type: 'QNode' } },
+            { systemSettings: { ID: 'LBNL-SWITCH', type: 'OpticalSwitch' } },
+            { systemSettings: { ID: 'LBNL-BSM', type: 'BSMNode' } },
+        ]);
+        assert.deepEqual(elements.source.children.map(o => o.value), ['LBNL-Q', 'UCB-Q']);
+        assert.deepEqual(elements.destination.children.map(o => o.value), ['UCB-BSM', 'LBNL-BSM']);
+        assert.equal(elements.source.value, 'LBNL-Q');
+        assert.equal(elements.destination.value, 'LBNL-BSM');
+    } finally {
+        globalThis.document = prevDocument;
+    }
+});
+
+test('MqttClient emits mqtt:link:calibrationState for linkCalibrationState monitor events', () => {
+    const bus = new EventBus();
+    const client = new MqttClient(bus, 'localhost', 8080);
+    let captured = null;
+    bus.on('mqtt:link:calibrationState', (evt) => { captured = evt; });
+
+    client._onMessage({
+        topic: 'monitor',
+        payloadString: JSON.stringify({
+            eventType: 'linkCalibrationState',
+            rid: 'LBNL-Q->LBNL-BSM',
+            ts: 1700000100.5,
+            value: { policy_id: 'pol-1', state: 'IN_SPEC', in_band: false }
+        })
+    });
+
+    assert.ok(captured);
+    assert.equal(captured.rid, 'LBNL-Q->LBNL-BSM');
+    assert.equal(captured.value.policy_id, 'pol-1');
+    assert.equal(captured.value.state, 'IN_SPEC');
+    assert.equal(captured.value.in_band, false);
+});
+
+test('CalibrationFormModal submits one-shot or periodic calibration and validates periodicity > duration', async () => {
+    const prevDocument = globalThis.document;
+    const prevFetch = globalThis.fetch;
+    const prevBootstrap = globalThis.bootstrap;
+    const prevAlert = globalThis.alert;
+
+    const makeClassList = (initial = []) => {
+        const set = new Set(initial);
+        return {
+            add: (c) => set.add(c),
+            remove: (c) => set.delete(c),
+            contains: (c) => set.has(c),
+        };
+    };
+
+    const elements = {
+        calibrationType: { value: '1' },
+        source: { value: 'LBNL-Q' },
+        destination: { value: 'LBNL-BSM' },
+        power: { value: '0.1' },
+        light: { value: 'H' },
+        calPeriodicToggle: { checked: false, listeners: {}, addEventListener(ev, fn) { this.listeners[ev] = fn; } },
+        calPeriodicFields: { classList: makeClassList(['d-none']) },
+        calPeriodicitySec: { value: '30' },
+        calDurationSec: { value: '3' },
+        calEarlyShiftSec: { value: '2' },
+        calMaxDelaySec: { value: '' },
+        calInBand: { checked: false },
+        CalibrationModal: { id: 'CalibrationModal' },
+    };
+
+    const fetchCalls = [];
+    const alerts = [];
+    let hiddenCalls = 0;
+    let periodicCallbackCount = 0;
+
+    globalThis.alert = (msg) => alerts.push(msg);
+
+    globalThis.document = {
+        getElementById: (id) => elements[id] || null,
+        createElement: () => ({ className: '', innerHTML: '', classList: makeClassList() }),
+    };
+    globalThis.bootstrap = {
+        Modal: {
+            getInstance: () => ({ hide: () => { hiddenCalls += 1; } }),
+            getOrCreateInstance: () => ({ show: () => {} }),
+        }
+    };
+    globalThis.fetch = async (url, opts) => {
+        fetchCalls.push({ url, opts });
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({ status: { code: 0, value: 'OK' }, calibrations: [{ id: 'pol-1' }] })
+        };
+    };
+
+    try {
+        const modal = new CalibrationFormModal('CalibrationModal', {
+            onPeriodicStarted: () => { periodicCallbackCount += 1; }
+        });
+        modal.bindEvents();
+
+        // 1. One-shot mode -> POST api/calibrate
+        await modal.submit();
+        assert.equal(fetchCalls.length, 1);
+        assert.match(fetchCalls[0].url, /^api\/calibrate\?/);
+        assert.equal(periodicCallbackCount, 0);
+        assert.equal(hiddenCalls, 1);
+
+        // 2. Toggle periodic mode -> reveals #calPeriodicFields
+        elements.calPeriodicToggle.checked = true;
+        elements.calPeriodicToggle.listeners.change();
+        assert.equal(elements.calPeriodicFields.classList.contains('d-none'), false);
+
+        // 3. Invalid duration >= periodicity -> rejected without fetch
+        elements.calPeriodicitySec.value = '3';
+        elements.calDurationSec.value = '5';
+        const invalidRes = await modal.submit();
+        assert.equal(invalidRes, null);
+        assert.equal(fetchCalls.length, 1);
+        assert.match(alerts[alerts.length - 1], /greater than Duration/);
+
+        // 4. Valid periodic + out-of-band WDM -> POST api/calibration/periodic
+        elements.calPeriodicitySec.value = '30';
+        elements.calDurationSec.value = '3';
+        elements.calEarlyShiftSec.value = '2';
+        elements.calMaxDelaySec.value = '';
+        elements.calInBand.checked = false;
+        await modal.submit();
+
+        assert.equal(fetchCalls.length, 2);
+        const urlObj = new URL(fetchCalls[1].url, 'http://localhost');
+        assert.equal(urlObj.pathname, '/api/calibration/periodic');
+        assert.equal(urlObj.searchParams.get('src'), 'LBNL-Q');
+        assert.equal(urlObj.searchParams.get('dst'), 'LBNL-BSM');
+        assert.equal(urlObj.searchParams.get('periodicity_sec'), '30');
+        assert.equal(urlObj.searchParams.get('duration_sec'), '3');
+        assert.equal(urlObj.searchParams.get('early_shift_sec'), '2');
+        assert.equal(urlObj.searchParams.get('max_delay_sec'), null);
+        assert.equal(urlObj.searchParams.get('in_band'), 'false');
+        assert.equal(periodicCallbackCount, 1);
+        assert.equal(hiddenCalls, 2);
+    } finally {
+        globalThis.document = prevDocument;
+        globalThis.fetch = prevFetch;
+        globalThis.bootstrap = prevBootstrap;
+        globalThis.alert = prevAlert;
+    }
+});
+
+test('CalibrationTable.renderPeriodicPolicies renders IN_SPEC/OUT_OF_SPEC, mode badges, empty state, and Stop action', async () => {
+    const prevDocument = globalThis.document;
+    const { registry } = setupMockDom({
+        'calibration-table-body': null,
+        'periodic-cal-tbody': null,
+        'periodic-cal-table': null,
+        'periodic-cal-empty': null,
+        'periodic-cal-count': null,
+    });
+    registry['periodic-cal-table'].classList.add('d-none');
+
+    try {
+        const calTable = new CalibrationTable('calibration-table-body');
+        const stoppedIds = [];
+
+        calTable.renderPeriodicPolicies({
+            status: { code: 0, value: 'OK' },
+            calibrations: [
+                {
+                    id: 'pol-oob',
+                    src: 'LBNL-Q',
+                    dst: 'LBNL-BSM',
+                    periodicity_sec: 15,
+                    duration_sec: 2,
+                    in_band: false,
+                    state: 'IN_SPEC',
+                    active: true,
+                    runs_completed: 4,
+                    runs_failed: 0,
+                    next_due_ts: 1700000100,
+                },
+                {
+                    id: 'pol-inband',
+                    src: 'UCB-Q',
+                    dst: 'UCB-BSM',
+                    periodicity_sec: 30,
+                    duration_sec: 3,
+                    in_band: true,
+                    state: 'OUT_OF_SPEC',
+                    active: true,
+                    runs_completed: 1,
+                    runs_failed: 1,
+                    next_due_ts: 1700000200,
+                }
+            ]
+        }, {
+            onStop: async (id) => { stoppedIds.push(id); }
+        });
+
+        assert.equal(registry['periodic-cal-count'].textContent, '2');
+        assert.equal(registry['periodic-cal-empty'].classList.contains('d-none'), true);
+        assert.equal(registry['periodic-cal-table'].classList.contains('d-none'), false);
+        assert.equal(registry['periodic-cal-tbody'].children.length, 2);
+
+        const row0 = registry['periodic-cal-tbody'].children[0];
+        const row1 = registry['periodic-cal-tbody'].children[1];
+        assert.match(row0.innerHTML, /LBNL-Q → LBNL-BSM/);
+        assert.match(row0.innerHTML, /Out-of-Band WDM/);
+        assert.match(row0.innerHTML, /bg-success">IN_SPEC/);
+        assert.match(row1.innerHTML, /In-Band/);
+        assert.match(row1.innerHTML, /bg-danger">OUT_OF_SPEC/);
+        assert.match(row1.innerHTML, /1 ok \/ 1 fail/);
+
+        // Click Stop button on first policy
+        row0._stopButton.onclick();
+        await Promise.resolve();
+        assert.deepEqual(stoppedIds, ['pol-oob']);
+
+        // Render empty list -> restores empty placeholder
+        calTable.renderPeriodicPolicies([]);
+        assert.equal(registry['periodic-cal-count'].textContent, '0');
+        assert.equal(registry['periodic-cal-empty'].classList.contains('d-none'), false);
+        assert.equal(registry['periodic-cal-table'].classList.contains('d-none'), true);
+        assert.equal(registry['periodic-cal-tbody'].children.length, 0);
+    } finally {
+        globalThis.document = prevDocument;
+    }
 });
 
 

@@ -143,6 +143,14 @@ export class MqttClient {
                 raw: data
             });
         }
+        else if (data.eventType === 'linkCalibrationState') {
+            this._eventBus.emit('mqtt:link:calibrationState', {
+                rid: data.rid,
+                ts: data.ts,
+                value: data.value,
+                raw: data
+            });
+        }
 
         // ── agentCalibrationResponse (message field) ─────────────────────
         if (data.message && data.message.toLowerCase() === 'agentcalibrationresponse') {

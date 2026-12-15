@@ -130,6 +130,116 @@ export class CalibrationTable {
     }
 
     /**
+     * Render active periodic link calibration policies.
+     * Accepts either a policy array or an API response wrapper ({ calibrations: [...] }).
+     * @param {Array|Object} policies
+     * @param {Object} [options]
+     * @param {Function} [options.onStop] - Callback invoked with policy ID when Stop is clicked
+     */
+    renderPeriodicPolicies(policies, { onStop } = {}) {
+        const tbody = document.getElementById('periodic-cal-tbody');
+        const table = document.getElementById('periodic-cal-table');
+        const emptyEl = document.getElementById('periodic-cal-empty');
+        const countEl = document.getElementById('periodic-cal-count');
+        if (!tbody) return;
+
+        const list = Array.isArray(policies)
+            ? policies
+            : (Array.isArray(policies?.calibrations) ? policies.calibrations : []);
+        const activeList = list.filter(p => p && p.active !== false);
+
+        tbody.innerHTML = '';
+        if (countEl) {
+            countEl.textContent = String(activeList.length);
+        }
+
+        if (activeList.length === 0) {
+            emptyEl?.classList?.remove('d-none');
+            table?.classList?.add('d-none');
+            return;
+        }
+
+        emptyEl?.classList?.add('d-none');
+        table?.classList?.remove('d-none');
+
+        const stateBadgeClass = (state) => {
+            switch (String(state || '').toUpperCase()) {
+                case 'IN_SPEC':
+                    return 'bg-success';
+                case 'CALIBRATING':
+                    return 'bg-primary';
+                case 'OUT_OF_SPEC':
+                    return 'bg-danger';
+                case 'STOPPED':
+                    return 'bg-secondary';
+                default:
+                    return 'bg-secondary';
+            }
+        };
+
+        activeList.forEach(policy => {
+            const row = document.createElement('tr');
+            row.id = `periodic-cal-${policy.id}`;
+
+            const isInBand = policy.in_band !== false;
+            const modeBadge = isInBand
+                ? '<span class="badge bg-secondary">In-Band</span>'
+                : '<span class="badge bg-info text-dark">Out-of-Band WDM</span>';
+
+            const stateLabel = String(policy.state || 'CALIBRATING').toUpperCase();
+            const stateBadge = `<span class="badge ${stateBadgeClass(stateLabel)}">${stateLabel}</span>`;
+
+            const durStr = policy.duration_sec !== undefined && policy.duration_sec !== null
+                ? ` (${policy.duration_sec}s)`
+                : '';
+            const scheduleText = `every ${policy.periodicity_sec}s${durStr}`;
+
+            const runsCompleted = Number(policy.runs_completed ?? 0);
+            const runsFailed = Number(policy.runs_failed ?? 0);
+            const runsText = runsFailed > 0
+                ? `${runsCompleted} ok / ${runsFailed} fail`
+                : `${runsCompleted} ok`;
+
+            const nextDueTs = Number(policy.next_due_ts || 0);
+            const nextDueText = nextDueTs > 0
+                ? new Date(nextDueTs * 1000).toLocaleTimeString()
+                : '—';
+
+            row.innerHTML = `
+                <td class="fw-semibold">${policy.src} → ${policy.dst}</td>
+                <td>${scheduleText}</td>
+                <td>${modeBadge}</td>
+                <td>${stateBadge}</td>
+                <td>${runsText}</td>
+                <td>${nextDueText}</td>
+                <td class="text-end periodic-cal-action-cell"></td>
+            `;
+
+            const stopBtn = document.createElement('button');
+            stopBtn.type = 'button';
+            stopBtn.className = 'btn btn-sm btn-outline-danger py-0 px-2 periodic-cal-stop-btn';
+            stopBtn.textContent = 'Stop';
+            stopBtn.onclick = () => {
+                if (!onStop || !policy.id) return;
+                stopBtn.disabled = true;
+                Promise.resolve(onStop(policy.id)).catch(() => {
+                    stopBtn.disabled = false;
+                });
+            };
+
+            const actionCell = row.querySelector ? row.querySelector('.periodic-cal-action-cell') : null;
+            if (actionCell) {
+                actionCell.appendChild(stopBtn);
+            } else {
+                row._stopButton = stopBtn;
+                row.appendChild(stopBtn);
+            }
+
+            tbody.appendChild(row);
+        });
+    }
+
+    /**
      * Efficiently update a single calibration row's status.
      * Supports both normalized (status.value) and legacy (phase) formats.
      * @param {Object} message - Calibration update message with id and status/phase

@@ -10,7 +10,14 @@ from api.router import LongLivedScheduleParams
 
 def test_long_lived_plugin_routes_and_control_endpoints():
     async def _run():
-        sched = LongLivedScheduleParams(duration_sec=3600, interval_sec=60, tick_ttl_sec=600)
+        sched = LongLivedScheduleParams(
+            duration_sec=3600,
+            interval_sec=60,
+            tick_ttl_sec=600,
+            micro_interval_us=50.0,
+            micro_pulses=200,
+            on_link_calibration="reject",
+        )
 
         with patch.object(api_router.client, "longLivedExperiment", new_callable=AsyncMock) as mock_ll, \
              patch.object(api_router.client, "queryLongLivedExperiment", new_callable=AsyncMock) as mock_llq:
@@ -30,6 +37,9 @@ def test_long_lived_plugin_routes_and_control_endpoints():
             mock_ll.assert_awaited_once()
             assert mock_ll.call_args.kwargs["schedule"]["tick_ttl_sec"] == 600
             assert mock_ll.call_args.kwargs["schedule"]["pause_extends_duration"] is True
+            assert mock_ll.call_args.kwargs["schedule"]["micro_interval_us"] == 50.0
+            assert mock_ll.call_args.kwargs["schedule"]["micro_pulses"] == 200
+            assert mock_ll.call_args.kwargs["schedule"]["on_link_calibration"] == "reject"
 
             mock_llq.return_value = {"status": {"code": 8, "value": "RUNNING"}, "rid": "ll-1", "total": 2}
             qres = await api_router.longlived_query(
@@ -106,3 +116,34 @@ def test_fastapi_serialization_preserves_status_message_and_long_lived_state():
         assert body[0]["status"]["message"] == "manual pause"
         assert body[0]["long_lived_state"]["seq_dur_sec"] == 0.4
         assert "longlivedRequest" in api_router.Config().request_types
+
+
+def test_periodic_link_calibration_routes():
+    app = FastAPI()
+    app.include_router(api_router.router)
+    client = TestClient(app)
+
+    with patch.object(
+        api_router.client, "startPeriodicCalibration", new_callable=AsyncMock,
+        return_value={"status": {"code": 0, "value": "OK"}, "calibrations": [{"id": "lcal-1"}]},
+    ) as mock_start, patch.object(
+        api_router.client, "listPeriodicCalibrations", new_callable=AsyncMock,
+        return_value=[{"id": "lcal-1", "src": "LBNL-Q", "dst": "LBNL-BSM", "state": "IN_SPEC"}],
+    ) as mock_list, patch.object(
+        api_router.client, "stopPeriodicCalibration", new_callable=AsyncMock,
+        return_value={"status": {"code": 0, "value": "OK"}, "calibrations": [{"id": "lcal-1", "active": False}]},
+    ) as mock_stop:
+        r_start = client.post(
+            "/calibration/periodic",
+            params={"src": "LBNL-Q", "dst": "LBNL-BSM", "periodicity_sec": 30.0, "in_band": "false"},
+        )
+        assert r_start.status_code == 200
+        assert mock_start.await_args.kwargs["in_band"] is False
+
+        r_list = client.get("/calibration/periodic", params={"src": "LBNL-Q"})
+        assert r_list.status_code == 200
+        mock_list.assert_awaited_once_with(src="LBNL-Q", dst=None)
+
+        r_stop = client.delete("/calibration/periodic/lcal-1")
+        assert r_stop.status_code == 200
+        mock_stop.assert_awaited_once_with("lcal-1")

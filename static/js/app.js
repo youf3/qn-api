@@ -117,7 +117,10 @@ export class App {
             },
         });
         this.calibDetailsModal = new CalibrationDetailsModal('CalibrationDetailsModal');
-        this.calibFormModal = new CalibrationFormModal('CalibrationModal');
+        this.calibFormModal = new CalibrationFormModal('CalibrationModal', {
+            apiClient: this.apiClient,
+            onPeriodicStarted: () => this._refreshPeriodicCalibrations(),
+        });
         this.pingModal = new PingModal('AgentPingModal', {
             tokenCallbacks: this.tokenCallbacks
         });
@@ -349,6 +352,7 @@ export class App {
             this.calSortDescending,
             this.experimentStore.getCalTypeMap()
         );
+        this._refreshPeriodicCalibrations();
         this.calibFormModal.populateDropdowns(
             this.experimentStore.getCalTypeMap(),
             this.agentStore.nodeList()
@@ -490,6 +494,50 @@ export class App {
             .catch(() => {})
             .finally(() => {
                 this._isPollingNodes = false;
+            });
+    }
+
+    /**
+     * Fetch active periodic link calibration policies and render them.
+     * @returns {Promise<void>}
+     * @private
+     */
+    _refreshPeriodicCalibrations() {
+        if (typeof document === 'undefined' || !document.getElementById('periodic-cal-tbody')) {
+            return Promise.resolve();
+        }
+        return this.apiClient.getPeriodicCalibrations()
+            .then(data => {
+                this.calibrationTable.renderPeriodicPolicies(data, {
+                    onStop: (policyId) => this._stopPeriodicCalibration(policyId),
+                });
+            })
+            .catch(err => {
+                console.warn('Failed to fetch periodic calibrations:', err);
+            });
+    }
+
+    /**
+     * Stop an active periodic link calibration policy by ID.
+     * @param {string} policyId
+     * @returns {Promise<void>}
+     * @private
+     */
+    _stopPeriodicCalibration(policyId) {
+        if (!policyId) return Promise.resolve();
+        return this.apiClient.stopPeriodicCalibration(policyId)
+            .then(data => {
+                const apiErr = getApiError(data);
+                if (apiErr) {
+                    showToast(`Failed to stop periodic calibration: ${apiErr}`, 'danger');
+                    return;
+                }
+                showToast('Periodic link calibration stopped', 'success');
+                return this._refreshPeriodicCalibrations();
+            })
+            .catch(err => {
+                showToast(`Failed to stop periodic calibration: ${err.message}`, 'danger');
+                throw err;
             });
     }
 
@@ -744,6 +792,17 @@ export class App {
             }
         });
 
+        // Periodic link calibration lifecycle state updates (debounced refresh)
+        eb.on('mqtt:link:calibrationState', () => {
+            if (this._periodicCalRefreshTimer) {
+                clearTimeout(this._periodicCalRefreshTimer);
+            }
+            this._periodicCalRefreshTimer = setTimeout(() => {
+                this._periodicCalRefreshTimer = null;
+                this._refreshPeriodicCalibrations();
+            }, 250);
+        });
+
         // Experiment data — update all charts
         eb.on('mqtt:experiment:data', ({ data }) => {
             this.bsmChart.update(data);
@@ -775,6 +834,13 @@ export class App {
                 }
             });
         }
+
+        // Periodic link calibration controls
+        this.calibFormModal.bindEvents();
+        document.getElementById('btn-new-periodic-cal')
+            ?.addEventListener('click', () => this.calibFormModal.open({ periodic: true }));
+        document.getElementById('btn-refresh-periodic-cal')
+            ?.addEventListener('click', () => this._refreshPeriodicCalibrations());
 
         // Clear MQ Debug log button
         document.getElementById('clear-debug-btn')

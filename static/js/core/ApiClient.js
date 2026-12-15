@@ -76,6 +76,31 @@ export class ApiClient {
         return response.json();
     }
 
+    /**
+     * Internal helper for DELETE requests.
+     * @param {string} path - Relative path after baseUrl
+     * @param {Object} [params] - Query parameters as key-value pairs
+     * @returns {Promise<*>}
+     */
+    async _delete(path, params = {}) {
+        const url = new URL(`${this.baseUrl}/${path}`, window.location.origin);
+        Object.entries(params).forEach(([k, v]) => {
+            if (v !== undefined && v !== null) {
+                url.searchParams.append(k, v);
+            }
+        });
+        const response = await fetch(url.toString(), { method: 'DELETE' });
+        if (!response.ok) {
+            let message = `DELETE ${path} failed: ${response.status}`;
+            try {
+                const errBody = await response.json();
+                message = errBody.detail || errBody.error || message;
+            } catch (_) { /* ignore parse errors */ }
+            throw new Error(message);
+        }
+        return response.json();
+    }
+
     // ── Tasks ──────────────────────────────────────────────
 
     /**
@@ -124,6 +149,41 @@ export class ApiClient {
      */
     postCalibration({ type, src, dst, power, light }) {
         return this._post('calibrate', { type, src, dst, power, light });
+    }
+
+    /**
+     * List active periodic link calibration policies.
+     * @param {Object} [opts]
+     * @param {string} [opts.src]
+     * @param {string} [opts.dst]
+     * @returns {Promise<Object|Array>}
+     */
+    getPeriodicCalibrations({ src, dst } = {}) {
+        return this._get('calibration/periodic', { src, dst });
+    }
+
+    /**
+     * Start a periodic link calibration policy.
+     * @param {Object} params
+     * @returns {Promise<Object>}
+     */
+    startPeriodicCalibration({
+        type, src, dst, power, light, periodicity_sec,
+        duration_sec, early_shift_sec, max_delay_sec, in_band
+    }) {
+        return this._post('calibration/periodic', {
+            type, src, dst, power, light, periodicity_sec,
+            duration_sec, early_shift_sec, max_delay_sec, in_band
+        });
+    }
+
+    /**
+     * Stop an active periodic link calibration policy by ID.
+     * @param {string} policyId
+     * @returns {Promise<Object>}
+     */
+    stopPeriodicCalibration(policyId) {
+        return this._delete(`calibration/periodic/${encodeURIComponent(policyId)}`);
     }
 
     // ── Ping ──────────────────────────────────────────────

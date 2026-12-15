@@ -185,6 +185,48 @@ class QuantNetClient(object):
 
         return await self._call("calibrate", payload, result_key="calibrations")
 
+    async def startPeriodicCalibration(
+        self,
+        src: str,
+        dst: str,
+        periodicity_sec: float,
+        *,
+        type: int = 1,
+        power: float = 0.1,
+        light: str = "H",
+        early_shift_sec: float = None,
+        max_delay_sec: float = None,
+        duration_sec: float = None,
+        in_band: bool = True,
+    ):
+        params = {
+            "type": type,
+            "src": src,
+            "dst": dst,
+            "power": power,
+            "cal_light": light,
+            "periodicity_sec": periodicity_sec,
+            "in_band": in_band,
+        }
+        if early_shift_sec is not None:
+            params["early_shift_sec"] = early_shift_sec
+        if max_delay_sec is not None:
+            params["max_delay_sec"] = max_delay_sec
+        if duration_sec is not None:
+            params["duration_sec"] = duration_sec
+        return await self._call("calibrate", {"type": "startPeriodic", "parameters": params})
+
+    async def stopPeriodicCalibration(self, policy_id: str):
+        return await self._call("calibrate", {"type": "stopPeriodic", "parameters": {"id": policy_id}})
+
+    async def listPeriodicCalibrations(self, src: str = None, dst: str = None):
+        params = {}
+        if src:
+            params["src"] = src
+        if dst:
+            params["dst"] = dst
+        return await self._call("calibrate", {"type": "listPeriodic", "parameters": params}, result_key="calibrations")
+
     async def pingpong(self, request):
         return await self._call("pingpong", request, timeout=60.0)
 
@@ -284,7 +326,7 @@ class QuantNetClient(object):
         }
         if owner:
             payload["owner"] = owner
-        return await self._call("egpRequest", payload)
+        return await self._call("egpRequest", payload, timeout=20.0)
 
     async def longLivedExperiment(
         self, nodes, exp_type, schedule, owner=None, pairs=None,

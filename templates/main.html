@@ -332,8 +332,37 @@
             {% if role == "admin" %}
             <div class="col-12">
                 <div class="card shadow-sm" id="cal-card">
-                    <div class="card-header text-start fw-semibold">Link Calibrations</div>
+                    <div class="card-header d-flex justify-content-between align-items-center fw-semibold">
+                        <span>Link Calibrations</span>
+                        <div class="btn-group btn-group-sm" role="group">
+                            <button type="button" class="btn btn-outline-primary" id="btn-new-periodic-cal">+ Periodic</button>
+                            <button type="button" class="btn btn-outline-secondary" id="btn-refresh-periodic-cal">Refresh</button>
+                        </div>
+                    </div>
                     <div class="card-body p-0">
+                        <div id="periodic-cal-section" class="border-bottom px-3 py-2 bg-light">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="small fw-semibold text-uppercase text-muted">Active Periodic Schedules</span>
+                                <span class="badge bg-secondary" id="periodic-cal-count">0</span>
+                            </div>
+                            <div id="periodic-cal-empty" class="small text-muted py-1">No active periodic link calibrations.</div>
+                            <div class="table-responsive">
+                                <table id="periodic-cal-table" class="table table-sm table-hover align-middle mb-0 d-none">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Link</th>
+                                            <th>Schedule</th>
+                                            <th>Mode</th>
+                                            <th>State</th>
+                                            <th>Runs</th>
+                                            <th>Next Due</th>
+                                            <th class="text-end">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="periodic-cal-tbody"></tbody>
+                                </table>
+                            </div>
+                        </div>
                         <div class="table-responsive" style="max-height: 340px; overflow-y: auto;">
                             <table class="table table-striped table-bordered align-middle mb-0">
                                 <thead class="table-light sticky-top" style="z-index: 1;">
@@ -674,6 +703,35 @@
                         <label for="light" class="form-label">Mean Photon Number</label>
                         <input type="text" class="form-control" id="light" value="5">
                     </div>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="calPeriodicToggle">
+                        <label class="form-check-label fw-semibold" for="calPeriodicToggle">Periodic Schedule</label>
+                    </div>
+                    <div id="calPeriodicFields" class="d-none border rounded p-3 bg-light mt-2">
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <label for="calPeriodicitySec" class="form-label small mb-1">Periodicity (s)</label>
+                                <input type="number" class="form-control form-control-sm" id="calPeriodicitySec" value="30" min="1" step="0.5">
+                            </div>
+                            <div class="col-md-6">
+                                <label for="calDurationSec" class="form-label small mb-1">Duration (s)</label>
+                                <input type="number" class="form-control form-control-sm" id="calDurationSec" value="3" min="0.5" step="0.5">
+                            </div>
+                            <div class="col-md-6">
+                                <label for="calEarlyShiftSec" class="form-label small mb-1">Early Shift (s)</label>
+                                <input type="number" class="form-control form-control-sm" id="calEarlyShiftSec" min="0" step="0.5" placeholder="auto">
+                            </div>
+                            <div class="col-md-6">
+                                <label for="calMaxDelaySec" class="form-label small mb-1">Max Delay (s)</label>
+                                <input type="number" class="form-control form-control-sm" id="calMaxDelaySec" min="0" step="0.5" placeholder="auto">
+                            </div>
+                        </div>
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" id="calInBand" checked>
+                            <label class="form-check-label small" for="calInBand">In-Band (Exclusive Hardware)</label>
+                            <div class="form-text">Uncheck for out-of-band WDM links that run concurrently without pausing experiments.</div>
+                        </div>
+                    </div>
                 </form>
             </div>
             <div class="modal-footer">
@@ -794,6 +852,7 @@
                         <label for="llExpType" class="form-label">Experiment Type</label>
                         <select class="form-select" id="llExpType">
                             <option value="entanglement" selected>entanglement (periodic burst)</option>
+                            <option value="shared_entanglement">shared_entanglement (periodic burst, allows short ops)</option>
                             <option value="shared_resident">shared_resident (continuous preemptible)</option>
                             <option value="shared_monitor">shared_monitor (periodic monitor)</option>
                             <option value="spg">spg (single photon source)</option>
@@ -837,11 +896,11 @@
                     <div class="row g-3 mb-3">
                         <div class="col-md-4">
                             <label for="llDuration" class="form-label">Duration (s)</label>
-                            <input type="number" class="form-control" id="llDuration" min="1" step="1" value="90">
+                            <input type="number" class="form-control" id="llDuration" min="0.01" step="any" value="90">
                         </div>
                         <div class="col-md-4">
                             <label for="llInterval" class="form-label">Interval Δt (s)</label>
-                            <input type="number" class="form-control" id="llInterval" min="0.1" step="0.5" value="2.0">
+                            <input type="number" class="form-control" id="llInterval" min="0.005" step="any" value="2.0">
                         </div>
                         <div class="col-md-4">
                             <label for="llMaxIter" class="form-label">Max Iterations (opt)</label>

@@ -705,7 +705,7 @@ export class LongLivedPanel {
                 owner: this._getUsername() || undefined,
             });
             const statusVal = resp?.status?.value || 'UNKNOWN';
-            const statusMsg = resp?.status?.message || '';
+            const statusMsg = resp?.status?.message || resp?.status?.reason || resp?.reason || '';
             const doneTs = Date.now() / 1000;
             const detail = statusMsg ? ` (${statusMsg})` : '';
             this._pushLine(this._rightLines, `${formatTimestampMs(doneTs)}  Short EGP(${src}->${dst}) -> ${statusVal}${detail}`);

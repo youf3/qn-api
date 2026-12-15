@@ -383,6 +383,19 @@ test('LongLivedModal applies presets, validates inputs, shows inline errors on r
         assert.equal(burstPayload.schedule.interval_sec, 2);
         assert.equal('sequence_duration_sec' in burstPayload, false);
 
+        // Selecting shared_entanglement shows Node 2 & entanglement fields and builds valid payload
+        env.registry.llExpType.value = 'shared_entanglement';
+        modal.onExpTypeChange();
+        assert.equal(env.registry.llNode2Group.classList.contains('d-none'), false);
+        assert.equal(env.registry.llEntanglementFields.classList.contains('d-none'), false);
+        const sharedEgpPayload = modal.buildRequestPayload();
+        assert.equal(sharedEgpPayload.exp_type, 'shared_entanglement');
+        assert.deepEqual(sharedEgpPayload.nodes, ['LBNL-Q', 'UCB-Q']);
+        assert.equal(sharedEgpPayload.pairs, 1);
+        assert.equal(sharedEgpPayload.bell_state, '∣Φ+⟩');
+        assert.equal(sharedEgpPayload.fidelity, 0.9);
+        modal.open('burst');
+
         // Rejection stays open and sets inline #llModalError
         await modal.submit();
         assert.equal(calls.length, 1);
@@ -468,7 +481,9 @@ test('LongLivedPanel ingests interleaved ticks and local calibrations, enforces 
             },
             async postEgp(params) {
                 apiLog.push(['egp', params]);
-                return { status: { code: egpCode, value: egpValue } };
+                return egpCode === 0
+                    ? { status: { code: egpCode, value: egpValue } }
+                    : { status: { code: egpCode, value: egpValue, reason: 'slot locked by long-lived' } };
             },
         };
 
@@ -534,7 +549,7 @@ test('LongLivedPanel ingests interleaved ticks and local calibrations, enforces 
         await panel.pause(false);
         assert.equal(env.registry['ll-status-badge'].textContent, 'PAUSED');
         await panel.injectShortEgp();
-        assert.match(env.registry['ll-right-stream'].textContent, /RESOURCE_BUSY/);
+        assert.match(env.registry['ll-right-stream'].textContent, /RESOURCE_BUSY \(slot locked by long-lived\)/);
 
         await panel.pause(true);
         egpCode = 0;
@@ -1443,6 +1458,54 @@ test('ExperimentModal renders long-lived card, action buttons, sorted recent tic
         assert.doesNotMatch(content.innerHTML, /Long-Lived Status &amp; Controls/);
         assert.doesNotMatch(content.innerHTML, /Recent Ticks/);
         assert.equal(tickFetchCount, beforeCount);
+    } finally {
+        env.cleanup();
+    }
+});
+
+test('LongLivedModal accepts sub-100ms intervals >= 0.005s and rejects < 0.005s', () => {
+    const env = setupMockEnv([
+        ['LongLivedModal', 'div'],
+        ['llModalError', 'div'],
+        ['llExpType', 'select'],
+        ['llExpTypeHelp', 'div'],
+        ['llNode1', 'select'],
+        ['llNode2', 'select'],
+        ['llNode2Group', 'div'],
+        ['llNode3', 'select'],
+        ['llNode3Group', 'div'],
+        ['llEntanglementFields', 'div'],
+        ['llPairs', 'input'],
+        ['llBellState', 'select'],
+        ['llFidelity', 'input'],
+        ['llRate', 'input'],
+        ['llRateGroup', 'div'],
+        ['llDuration', 'input'],
+        ['llInterval', 'input'],
+        ['llMaxIter', 'input'],
+        ['llOnOutOfSpec', 'select'],
+        ['llPauseExtends', 'input'],
+        ['llYieldOnPause', 'input'],
+        ['llTickTtl', 'input'],
+    ]);
+
+    try {
+        const modal = new LongLivedModal('LongLivedModal', {
+            getNodes: () => [
+                { id: 'LBNL-Q', type: 'QNode' },
+                { id: 'UCB-Q', type: 'QNode' },
+            ],
+        });
+        modal.populateNodes([]);
+        modal.open('burst');
+
+        env.registry.llInterval.value = '0.01';
+        env.registry.llDuration.value = '5';
+        const fastPayload = modal.buildRequestPayload();
+        assert.equal(fastPayload.schedule.interval_sec, 0.01);
+
+        env.registry.llInterval.value = '0.002';
+        assert.throws(() => modal.buildRequestPayload(), /0\.005s/);
     } finally {
         env.cleanup();
     }

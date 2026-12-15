@@ -60,6 +60,9 @@ class LongLivedScheduleParams(BaseModel):
     pause_extends_duration: Optional[bool] = True
     yield_nodes_on_pause: Optional[bool] = False
     tick_ttl_sec: Optional[int] = None
+    micro_interval_us: Optional[float] = None
+    micro_pulses: Optional[int] = None
+    on_link_calibration: Optional[str] = None
 
 
 class Experiment(BaseModel):
@@ -199,6 +202,57 @@ async def calibrate(type: int, src: str, dst: str,
         ),
         operation="Calibration",
         context=f"src={src} dst={dst}"
+    )
+
+
+@router.post("/calibration/periodic", summary="Start periodic link calibration", tags=["Calibrations"])
+async def start_periodic_calibration(
+    src: str = Query(...),
+    dst: str = Query(...),
+    periodicity_sec: float = Query(..., gt=0),
+    type: int = Query(1),
+    power: float = Query(0.1),
+    light: str = Query("H"),
+    early_shift_sec: Optional[float] = Query(None),
+    max_delay_sec: Optional[float] = Query(None),
+    duration_sec: Optional[float] = Query(None),
+    in_band: bool = Query(True),
+):
+    return await _rpc_request(
+        client.startPeriodicCalibration(
+            src=src,
+            dst=dst,
+            periodicity_sec=periodicity_sec,
+            type=type,
+            power=power,
+            light=light,
+            early_shift_sec=early_shift_sec,
+            max_delay_sec=max_delay_sec,
+            duration_sec=duration_sec,
+            in_band=in_band,
+        ),
+        operation="Start periodic link calibration",
+        context=f"src={src} dst={dst}",
+    )
+
+
+@router.delete(
+    "/calibration/periodic/{policy_id}", summary="Stop periodic link calibration", tags=["Calibrations"]
+)
+async def stop_periodic_calibration(policy_id: str):
+    return await _rpc_request(
+        client.stopPeriodicCalibration(policy_id),
+        operation="Stop periodic link calibration",
+        context=f"policy_id={policy_id}",
+    )
+
+
+@router.get("/calibration/periodic", summary="List active periodic link calibrations", tags=["Calibrations"])
+async def list_periodic_calibrations(src: Optional[str] = Query(None), dst: Optional[str] = Query(None)):
+    return await _rpc_request(
+        client.listPeriodicCalibrations(src=src, dst=dst),
+        operation="List periodic link calibrations",
+        context=f"src={src} dst={dst}",
     )
 
 

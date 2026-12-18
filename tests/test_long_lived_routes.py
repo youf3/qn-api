@@ -190,3 +190,69 @@ def test_long_lived_and_periodic_calibration_rbac():
         )
         assert resp.status_code == 200
         assert mock_ll.await_args.kwargs["owner"] == "alice"
+
+
+def test_long_lived_marketplace_flat_body_and_service_config():
+    app = FastAPI()
+    app.include_router(api_router.router)
+    app.dependency_overrides[require_user] = lambda: {"username": "alice", "role": "user", "uuid": "u-1"}
+    client = TestClient(app)
+
+    with patch.object(
+        api_router.client, "longLivedExperiment", new_callable=AsyncMock, return_value={"rid": "ll-flat"}
+    ) as mock_ll:
+        # 1. Flat Marketplace JSON body with list nodes
+        r1 = client.post(
+            "/longlived",
+            json={
+                "nodes": ["QPU-1", "QPU-2"],
+                "exp_type": "entanglement",
+                "duration_sec": 30,
+                "interval_sec": 2.0,
+                "pairs": 1,
+                "fidelity": 0.9,
+            },
+        )
+        assert r1.status_code == 200
+        assert mock_ll.await_args.kwargs["nodes"] == ["QPU-1", "QPU-2"]
+        assert mock_ll.await_args.kwargs["pairs"] == 1
+        assert mock_ll.await_args.kwargs["fidelity"] == 0.9
+        assert mock_ll.await_args.kwargs["owner"] == "alice"
+        assert mock_ll.await_args.kwargs["schedule"]["duration_sec"] == 30.0
+        assert mock_ll.await_args.kwargs["schedule"]["interval_sec"] == 2.0
+
+        # 2. Comma-separated nodes string
+        r2 = client.post(
+            "/longlived",
+            json={"nodes": "QPU-1, QPU-2", "duration_sec": 20, "interval_sec": 2.0},
+        )
+        assert r2.status_code == 200
+        assert mock_ll.await_args.kwargs["nodes"] == ["QPU-1", "QPU-2"]
+
+        # 3. src / dst fields
+        r3 = client.post(
+            "/longlived",
+            json={"src": "QPU-1", "dst": "QPU-2", "duration_sec": 20, "interval_sec": 2.0},
+        )
+        assert r3.status_code == 200
+        assert mock_ll.await_args.kwargs["nodes"] == ["QPU-1", "QPU-2"]
+
+        # 4. Validation failures -> 422
+        assert client.post("/longlived", json={"duration_sec": 20, "interval_sec": 2.0}).status_code == 422
+        assert client.post("/longlived", json={"nodes": ["QPU-1", "QPU-2"]}).status_code == 422
+
+    with patch.object(api_router.client, "getNode", new_callable=AsyncMock, return_value={"value": []}), \
+         patch.object(api_router, "get_link_states", new_callable=AsyncMock, return_value=[]):
+        cfg_resp = client.get("/service_config")
+        assert cfg_resp.status_code == 200
+        endpoints = cfg_resp.json()["endpoints"]
+        for key in (
+            "tasks",
+            "longlived",
+            "longlived_query",
+            "experiment_ticks",
+            "experiment_pause",
+            "experiment_resume",
+            "experiment_cancel",
+        ):
+            assert key in endpoints

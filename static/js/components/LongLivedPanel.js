@@ -65,12 +65,14 @@ export class LongLivedPanel {
      * @param {Object} [options]
      * @param {Object} [options.apiClient]
      * @param {Function} [options.getUsername]
+     * @param {Function} [options.getNodes]
      * @param {Function} [options.onExperimentAction]
      * @param {Function} [options.onUnknownExperiment]
      */
     constructor(options = {}) {
         this._apiClient = options.apiClient || null;
         this._getUsername = options.getUsername || (() => (typeof window !== 'undefined' && window.app?.username) || null);
+        this._getNodes = options.getNodes || null;
         this._onExperimentAction = options.onExperimentAction || null;
         this._onUnknownExperiment = options.onUnknownExperiment || null;
 
@@ -1006,9 +1008,27 @@ export class LongLivedPanel {
         if (candidates.length >= 2) {
             return [candidates[0], candidates[1]];
         }
+        const liveNodes = this._getNodes ? (this._getNodes() || []) : [];
+        const liveQNodes = [];
+        const liveFallback = [];
+        liveNodes.forEach(n => {
+            const id = String(n?.systemSettings?.ID || n?.id || '').trim();
+            const type = String(n?.systemSettings?.type || n?.type || '').trim();
+            if (!id) return;
+            if (type === 'QNode') {
+                if (!liveQNodes.includes(id)) liveQNodes.push(id);
+            } else if (!type && !id.includes('SWITCH') && !id.includes('BSM') && !id.endsWith('-M')) {
+                if (!liveFallback.includes(id)) liveFallback.push(id);
+            }
+        });
+        const pool = liveQNodes.length > 0 ? liveQNodes : liveFallback;
         if (candidates.length === 1) {
-            const other = candidates[0] === 'LBNL-Q' ? 'UCB-Q' : 'LBNL-Q';
+            const other = pool.find(id => id !== candidates[0])
+                || (candidates[0] === 'LBNL-Q' ? 'UCB-Q' : 'LBNL-Q');
             return [other, candidates[0]];
+        }
+        if (pool.length >= 2) {
+            return [pool[0], pool[1]];
         }
         return ['LBNL-Q', 'UCB-Q'];
     }

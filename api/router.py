@@ -6,7 +6,7 @@ from enum import Enum
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from pymongo import MongoClient
 
 from api.auth import (
@@ -78,6 +78,31 @@ class LongLivedScheduleParams(BaseModel):
     micro_interval_us: Optional[float] = None
     micro_pulses: Optional[int] = None
     on_link_calibration: Optional[str] = None
+
+
+class LongLivedSubmitBody(BaseModel):
+    duration_sec: Optional[float] = None
+    interval_sec: Optional[float] = None
+    max_iterations: Optional[int] = None
+    on_out_of_spec: Optional[str] = "pause"
+    execution_mode: Optional[str] = None
+    pause_extends_duration: Optional[bool] = True
+    yield_nodes_on_pause: Optional[bool] = False
+    tick_ttl_sec: Optional[int] = None
+    micro_interval_us: Optional[float] = None
+    micro_pulses: Optional[int] = None
+    on_link_calibration: Optional[str] = None
+    nodes: Optional[Union[List[str], str]] = None
+    src: Optional[str] = None
+    dst: Optional[str] = None
+    exp_type: Optional[str] = None
+    owner: Optional[str] = None
+    pairs: Optional[int] = None
+    bell_state: Optional[str] = None
+    fidelity: Optional[float] = None
+    rate: Optional[float] = None
+    sequence_duration_sec: Optional[float] = None
+    schedule: Optional[LongLivedScheduleParams] = None
 
 
 class Experiment(BaseModel):
@@ -338,11 +363,18 @@ async def service_config(user: dict = Depends(require_user)):
             "topology": "GET /api/topology",
             "nodes": "GET /api/node",
             "link_states": "GET /api/link_states",
+            "tasks": "GET /api/tasks",
             "pingpong": "POST /api/pingpong",
             "egp": "POST /api/egp",
             "spg": "POST /api/spg",
             "bsm": "POST /api/bsm",
             "experiments": "GET /api/experiments",
+            "longlived": "POST /api/longlived",
+            "longlived_query": "GET /api/longlived/{rid}",
+            "experiment_ticks": "GET /api/experiments/{expid}/ticks",
+            "experiment_pause": "POST /api/experiments/{expid}/pause",
+            "experiment_resume": "POST /api/experiments/{expid}/resume",
+            "experiment_cancel": "POST /api/experiments/{expid}/cancel",
         },
     }
 
@@ -587,9 +619,9 @@ async def calibrate(
     tags=["Experiments"],
 )
 async def longlived_submit(
-    nodes: List[str] = Query(...),
-    exp_type: str = Query("entanglement"),
-    schedule: LongLivedScheduleParams = Body(...),
+    nodes: Optional[List[str]] = Query(None),
+    exp_type: Optional[str] = Query(None),
+    schedule: Union[LongLivedSubmitBody, LongLivedScheduleParams] = Body(...),
     owner: Optional[str] = Query(None),
     pairs: Optional[int] = Query(None),
     bell_state: Optional[str] = Query(None),
@@ -598,25 +630,64 @@ async def longlived_submit(
     sequence_duration_sec: Optional[float] = Query(None),
     user: Optional[dict] = Depends(require_user),
 ):
+    body_obj = schedule if isinstance(schedule, LongLivedSubmitBody) else None
+    eff_nodes: List[str] = []
+    if nodes:
+        eff_nodes = [n.strip() for n in nodes if isinstance(n, str) and n.strip()]
+    elif body_obj is not None:
+        if isinstance(body_obj.nodes, list):
+            eff_nodes = [str(n).strip() for n in body_obj.nodes if str(n).strip()]
+        elif isinstance(body_obj.nodes, str):
+            eff_nodes = [n.strip() for n in body_obj.nodes.split(",") if n.strip()]
+        elif body_obj.src and body_obj.dst:
+            eff_nodes = [body_obj.src.strip(), body_obj.dst.strip()]
+    if not eff_nodes:
+        raise HTTPException(status_code=422, detail="'nodes' (or 'src' and 'dst') are required for long-lived experiment")
+
+    eff_exp_type = exp_type or (body_obj.exp_type if body_obj and body_obj.exp_type else "entanglement")
+    req_owner = owner if owner is not None else (body_obj.owner if body_obj else None)
     effective_owner = (
-        owner
-        if (isinstance(user, dict) and user.get("role") == "admin" and owner)
-        else (user.get("username") if isinstance(user, dict) else owner)
+        req_owner
+        if (isinstance(user, dict) and user.get("role") == "admin" and req_owner)
+        else (user.get("username") if isinstance(user, dict) else req_owner)
     )
+    eff_pairs = pairs if pairs is not None else (body_obj.pairs if body_obj else None)
+    eff_bell_state = bell_state if bell_state is not None else (body_obj.bell_state if body_obj else None)
+    eff_fidelity = fidelity if fidelity is not None else (body_obj.fidelity if body_obj else None)
+    eff_rate = rate if rate is not None else (body_obj.rate if body_obj else None)
+    eff_seq_dur = (
+        sequence_duration_sec
+        if sequence_duration_sec is not None
+        else (body_obj.sequence_duration_sec if body_obj else None)
+    )
+
+    if isinstance(schedule, LongLivedScheduleParams):
+        sched_dict = schedule.model_dump(exclude_none=True)
+    elif body_obj is not None and body_obj.schedule is not None:
+        sched_dict = body_obj.schedule.model_dump(exclude_none=True)
+    else:
+        try:
+            validated_sched = LongLivedScheduleParams(
+                **{k: getattr(schedule, k) for k in LongLivedScheduleParams.model_fields}
+            )
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        sched_dict = validated_sched.model_dump(exclude_none=True)
+
     ret = await _rpc_request(
         client.longLivedExperiment(
-            nodes=nodes,
-            exp_type=exp_type,
-            schedule=schedule.model_dump(exclude_none=True),
+            nodes=eff_nodes,
+            exp_type=eff_exp_type,
+            schedule=sched_dict,
             owner=effective_owner,
-            pairs=pairs,
-            bell_state=bell_state,
-            fidelity=fidelity,
-            rate=rate,
-            sequence_duration_sec=sequence_duration_sec,
+            pairs=eff_pairs,
+            bell_state=eff_bell_state,
+            fidelity=eff_fidelity,
+            rate=eff_rate,
+            sequence_duration_sec=eff_seq_dur,
         ),
         operation="Long-lived experiment",
-        context=f"exp_type={exp_type} nodes={nodes}",
+        context=f"exp_type={eff_exp_type} nodes={eff_nodes}",
     )
     _track_submitted_owner(ret, effective_owner)
     return ret

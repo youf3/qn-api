@@ -513,3 +513,12 @@ def test_fabric_marketplace_uis_service_token_and_health(auth_test_env, monkeypa
     assert hdr_resp.json()["caller"]["uuid"] == "portal-uuid-99"
     assert hdr_resp.json()["caller"]["name"] == "Portal User"
     assert hdr_resp.json()["caller"]["verified"] is False
+
+
+def test_login_uses_root_relative_urls_behind_proxy(auth_test_env):
+    c = auth_test_env["client"]
+    resp = c.get("/login", headers={"Host": "127.0.0.1:8443"})
+    assert resp.status_code == 200
+    assert 'href="/static/css/bootstrap.min.css"' in resp.text
+    assert 'action="/login"' in resp.text
+    assert "127.0.0.1:8443" not in resp.text

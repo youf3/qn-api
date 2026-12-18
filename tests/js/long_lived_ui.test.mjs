@@ -1510,3 +1510,24 @@ test('LongLivedModal accepts sub-100ms intervals >= 0.005s and rejects < 0.005s'
         env.cleanup();
     }
 });
+
+test('LongLivedPanel resolves dynamic QNode pairs for Inject Short EGP on FABRIC topologies', () => {
+    const panel = new LongLivedPanel({
+        getNodes: () => [
+            { systemSettings: { ID: 'BSM-1_2', type: 'BSMNode' } },
+            { systemSettings: { ID: 'QPU-1', type: 'QNode' } },
+            { systemSettings: { ID: 'QPU-2', type: 'QNode' } },
+        ],
+    });
+
+    // No selected experiment -> uses live QNode pair instead of LBNL-Q/UCB-Q
+    assert.deepEqual(panel._resolveShortEgpPair(), ['QPU-1', 'QPU-2']);
+
+    // Selected 1-node shared_resident on QPU-1 -> pairs with QPU-2
+    panel._experimentsById.set('res-1', {
+        id: 'res-1',
+        parameters: { path: ['QPU-1'] },
+    });
+    panel._selectedExpId = 'res-1';
+    assert.deepEqual(panel._resolveShortEgpPair(), ['QPU-2', 'QPU-1']);
+});

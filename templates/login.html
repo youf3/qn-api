@@ -4,9 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>QUANT-NET — Sign In</title>
-    <link href="{{ url_for('static', path='css/bootstrap.min.css') }}" rel="stylesheet"
+    <link href="/static/css/bootstrap.min.css" rel="stylesheet"
         integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous">
-    <link href="{{ url_for('static', path='css/all.min.css') }}" rel="stylesheet" type="text/css" />
+    <link href="/static/css/all.min.css" rel="stylesheet" type="text/css" />
     <style>
         html, body {
             height: 100%;
@@ -102,7 +102,7 @@
         <div class="dot-grid"></div>
         <div class="login-card">
             <div class="login-brand">
-                <img src="{{ url_for('static', path='images/quantnet.png') }}" alt="QuantNet">
+                <img src="/static/images/quantnet.png" alt="QuantNet">
                 <h2>QUANT-NET</h2>
                 <p>Quantum Network Control Plane</p>
             </div>
@@ -113,7 +113,7 @@
             </div>
             {% endif %}
 
-            <form action="{{ url_for('login') }}" method="post">
+            <form action="/login" method="post">
                 <div class="input-group mb-3">
                     <span class="input-group-text"><i class="fa-solid fa-user"></i></span>
                     <input type="text" class="form-control" name="username" placeholder="Username" required autofocus>
@@ -198,9 +198,9 @@
     </script>
 
     <footer class="login-footer">
-        <img width="80px" src="{{ url_for('static', path='images/esnet_logo_circle.png') }}" alt="ESnet" class="rounded">
+        <img width="80px" src="/static/images/esnet_logo_circle.png" alt="ESnet" class="rounded">
         <span class="text-muted fw-bold">Quant-Net</span>
-        <img width="90px" src="{{ url_for('static', path='images/Berkeley_Lab_Logo_Large.jpg') }}" alt="Berkeley Lab" class="rounded">
+        <img width="90px" src="/static/images/Berkeley_Lab_Logo_Large.jpg" alt="Berkeley Lab" class="rounded">
     </footer>
 </body>
 </html>

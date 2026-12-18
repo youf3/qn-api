@@ -87,6 +87,7 @@ export class App {
         this.longLivedPanel = new LongLivedPanel({
             apiClient: this.apiClient,
             getUsername: () => this.username,
+            getNodes: () => this._getModalNodeList(),
             onExperimentAction: (expId) => this._refreshExperimentById(expId),
             onUnknownExperiment: (expId) => this._refreshExperimentById(expId),
         });
